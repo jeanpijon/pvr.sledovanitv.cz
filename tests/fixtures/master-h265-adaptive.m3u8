@@ -1,0 +1,10 @@
+#EXTM3U
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs1",NAME="České",URI="https://ttc-cdn6-pub.mtv.cdn.moderntv.eu/moderntv/stream/prima/sub_h265-cze-hls/storage-media.m3u8?t=REDACTED",LANGUAGE="cs",AUTOSELECT=YES
+#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=6557000,AVERAGE-BANDWIDTH=3347000,RESOLUTION=1920x1080,FRAME-RATE=50,SUBTITLES="subs1"
+https://ttc-cdn6-pub.mtv.cdn.moderntv.eu/moderntv/stream/prima/41-hls/storage-media.m3u8?t=REDACTED
+#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=3347000,AVERAGE-BANDWIDTH=1742000,RESOLUTION=1920x1080,FRAME-RATE=25,SUBTITLES="subs1"
+https://ttc-cdn6-pub.mtv.cdn.moderntv.eu/moderntv/stream/prima/21-hls/storage-media.m3u8?t=REDACTED
+#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=1742000,AVERAGE-BANDWIDTH=939000,RESOLUTION=1280x720,FRAME-RATE=25,SUBTITLES="subs1"
+https://ttc-cdn6-pub.mtv.cdn.moderntv.eu/moderntv/stream/prima/11-hls/storage-media.m3u8?t=REDACTED
+#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=672000,AVERAGE-BANDWIDTH=404000,RESOLUTION=640x360,FRAME-RATE=25,SUBTITLES="subs1"
+https://ttc-cdn6-pub.mtv.cdn.moderntv.eu/moderntv/stream/prima/1-hls/storage-media.m3u8?t=REDACTED

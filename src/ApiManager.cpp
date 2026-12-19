@@ -551,6 +551,36 @@ bool ApiManager::getTimeShiftInfo(const std::string &eventId
   return false;
 }
 
+bool ApiManager::getEventTimeShift(const std::string &eventId, EventTimeShift & info, std::string & error) const
+{
+  ApiParams_t param;
+  param.emplace_back("eventId", eventId);
+  param.emplace_back("format", "m3u8");
+
+  const std::string response = apiCall("event-timeshift", param);
+  if (response.empty())
+  {
+    error = "not logged in";
+    return false;
+  }
+  Json::Value root;
+  if (!isSuccess(response, root))
+  {
+    error = root.get("error", "request failed").asString();
+    return false;
+  }
+  info.url = root.get("url", "").asString();
+  info.channel = root.get("channel", "").asString();
+  info.actualEndTime = root.get("actualEndTime", "").asString();
+  info.duration = root.get("duration", 0).asInt();
+  if (info.url.empty())
+  {
+    error = "no stream url";
+    return false;
+  }
+  return true;
+}
+
 bool ApiManager::addTimer(const std::string &eventId, std::string & recordId)
 {
   ApiParams_t param;

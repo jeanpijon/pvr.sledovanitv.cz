@@ -31,6 +31,7 @@
 #include "kodi/addon-instance/PVR.h"
 #include <thread>
 #include "ApiManager.h"
+#include "NasRecorder.h"
 #include <mutex>
 #include <memory>
 #include <condition_variable>
@@ -57,6 +58,7 @@ struct EpgEntry
   std::string strRecordId; // optionally recorded
   int starRating;
   int parentalRating;
+  time_t availableTo; // the archive keeps the event until then, 0 = unknown
 };
 
 typedef std::map<time_t, EpgEntry> epg_entry_container_t;
@@ -82,6 +84,7 @@ struct Channel
   std::string strStreamType;
   bool        bIsPinLocked;
   bool        bIsDrm;
+  int         iTimeshiftAfter; // seconds the archive keeps recording after the scheduled end of an event
 };
 
 struct ChannelGroup
@@ -206,6 +209,11 @@ protected:
   PVR_ERROR SetEPGMaxDays(int iFutureDays, int iPastDays);
   void registerDrm();
 
+  // "record to the NAS" (see NasRecorder)
+  bool NasEnabled() const { return m_nas && m_nas->Enabled(); }
+  PVR_ERROR AddNasTimer(const kodi::addon::PVRTimer& timer);
+  int ChannelUidOf(const std::string & channelId, int fallback) const;
+
 protected:
   void Process(void);
 
@@ -248,6 +256,10 @@ private:
   bool m_showLockedOnlyPin; //!< flag, if PIN-locked only channels should be presented
 
   ApiManager                        m_manager;
+
+  // declared after m_manager: it is destroyed first and its thread uses m_manager
+  bool m_nasDefault; //!< "Record" in the Guide records to the NAS (otherwise to the sledovanitv.cz cloud)
+  std::unique_ptr<NasRecorder> m_nas;
 };
 
 } //namespace sledovanitvcz

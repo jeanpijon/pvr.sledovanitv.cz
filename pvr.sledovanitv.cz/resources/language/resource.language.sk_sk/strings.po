@@ -113,3 +113,77 @@ msgstr "nedostupné"
 msgctxt "#30202"
 msgid "Enter PIN for unlock"
 msgstr "Zadajte PIN pre odmknutie"
+
+#NAS recordings (fork)
+
+msgctxt "#30300"
+msgid "NAS recordings"
+msgstr "Nahrávky na NAS"
+
+msgctxt "#30301"
+msgid "Folder for recordings on the NAS (empty = off)"
+msgstr "Priečinok pre nahrávky na NAS (prázdne = vypnuté)"
+
+msgctxt "#30302"
+msgid "\"Record\" saves to the NAS by default"
+msgstr "\"Nahrať\" ukladá predvolene na NAS"
+
+msgctxt "#30303"
+msgid "Quality of NAS recordings"
+msgstr "Kvalita nahrávok na NAS"
+
+msgctxt "#30304"
+msgid "Best available"
+msgstr "Najvyššia dostupná"
+
+msgctxt "#30305"
+msgid "Medium (up to 2 Mbit/s)"
+msgstr "Stredná (do 2 Mbit/s)"
+
+msgctxt "#30306"
+msgid "Low (up to 1 Mbit/s)"
+msgstr "Nižšia (do 1 Mbit/s)"
+
+msgctxt "#30307"
+msgid "Minimum (up to 0.5 Mbit/s)"
+msgstr "Minimálna (do 0,5 Mbit/s)"
+
+msgctxt "#30310"
+msgid "Record to the NAS"
+msgstr "Nahrať na NAS"
+
+msgctxt "#30311"
+msgid "Manual - sledovanitv.cz cloud"
+msgstr "Ručne - cloud sledovanitv.cz"
+
+msgctxt "#30312"
+msgid "One time - sledovanitv.cz cloud"
+msgstr "Jednorazovo - cloud sledovanitv.cz"
+
+msgctxt "#30313"
+msgid "Repeating - sledovanitv.cz cloud"
+msgstr "Opakovane - cloud sledovanitv.cz"
+
+msgctxt "#30320"
+msgid "NAS recording finished"
+msgstr "Nahrávka na NAS dokončená"
+
+msgctxt "#30321"
+msgid "NAS recording failed"
+msgstr "Nahrávanie na NAS zlyhalo"
+
+msgctxt "#30322"
+msgid "DRM-protected channel, it cannot be saved to the NAS"
+msgstr "Kanál chránený DRM, nemožno uložiť na NAS"
+
+msgctxt "#30323"
+msgid "This show is not available in the archive"
+msgstr "Táto relácia nie je v archíve"
+
+msgctxt "#30324"
+msgid "PIN-locked channel, it cannot be saved to the NAS"
+msgstr "Kanál zamknutý PINom, nemožno uložiť na NAS"
+
+msgctxt "#30325"
+msgid "NAS"
+msgstr "NAS"

@@ -1,0 +1,25 @@
+{
+ "epg_event": {
+  "startTime": "2026-12-19 08:34",
+  "endTime": "2026-12-19 09:40",
+  "duration": 66,
+  "availability": "timeshift",
+  "availableTo": "2026-12-26 08:34",
+  "title": "Autosalon.tv"
+ },
+ "event_timeshift": {
+  "startTime": "2026-12-19 08:34:12",
+  "actualStartTime": "2026-12-19 08:34:17",
+  "actualEndTime": "2026-12-19 09:40:45",
+  "duration": 4348,
+  "channel": "primafamily",
+  "drm": 0,
+  "status": 1,
+  "event": {
+   "startTime": "2026-12-19 08:34",
+   "endTime": "2026-12-19 09:40",
+   "eventId": "channelEvent:primafamily:REDACTED",
+   "title": "Autosalon.tv"
+  }
+ }
+}

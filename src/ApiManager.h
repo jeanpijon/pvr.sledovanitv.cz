@@ -84,6 +84,17 @@ public:
       , std::string & streamUrl
       , std::string & channel
       , int & duration) const;
+  //! Details of the archive copy ("event-timeshift") of an event, as needed for downloading it.
+  struct EventTimeShift
+  {
+    std::string url;             //!< master playlist
+    std::string channel;         //!< channel id
+    std::string actualEndTime;   //!< real end of the show, "YYYY-MM-DD HH:MM:SS" (Prague time), empty if unknown
+    int duration = 0;            //!< length of the archive copy in seconds
+  };
+  //! \param error receives the backend's message ("no timeshift", ...) on failure
+  bool getEventTimeShift(const std::string & eventId, EventTimeShift & info, std::string & error) const;
+  const std::string & userAgent() const { return m_userAgent; }
   bool addTimer(const std::string & eventId, std::string & recordId);
   bool deleteRecord(const std::string &recId);
   bool keepAlive();

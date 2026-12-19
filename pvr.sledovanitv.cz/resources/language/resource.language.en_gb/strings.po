@@ -113,3 +113,77 @@ msgstr "unavailable"
 msgctxt "#30202"
 msgid "Enter PIN for unlock"
 msgstr "Enter PIN for unlock"
+
+#NAS recordings (fork)
+
+msgctxt "#30300"
+msgid "NAS recordings"
+msgstr "NAS recordings"
+
+msgctxt "#30301"
+msgid "Folder for recordings on the NAS (empty = off)"
+msgstr "Folder for recordings on the NAS (empty = off)"
+
+msgctxt "#30302"
+msgid "\"Record\" saves to the NAS by default"
+msgstr "\"Record\" saves to the NAS by default"
+
+msgctxt "#30303"
+msgid "Quality of NAS recordings"
+msgstr "Quality of NAS recordings"
+
+msgctxt "#30304"
+msgid "Best available"
+msgstr "Best available"
+
+msgctxt "#30305"
+msgid "Medium (up to 2 Mbit/s)"
+msgstr "Medium (up to 2 Mbit/s)"
+
+msgctxt "#30306"
+msgid "Low (up to 1 Mbit/s)"
+msgstr "Low (up to 1 Mbit/s)"
+
+msgctxt "#30307"
+msgid "Minimum (up to 0.5 Mbit/s)"
+msgstr "Minimum (up to 0.5 Mbit/s)"
+
+msgctxt "#30310"
+msgid "Record to the NAS"
+msgstr "Record to the NAS"
+
+msgctxt "#30311"
+msgid "Manual - sledovanitv.cz cloud"
+msgstr "Manual - sledovanitv.cz cloud"
+
+msgctxt "#30312"
+msgid "One time - sledovanitv.cz cloud"
+msgstr "One time - sledovanitv.cz cloud"
+
+msgctxt "#30313"
+msgid "Repeating - sledovanitv.cz cloud"
+msgstr "Repeating - sledovanitv.cz cloud"
+
+msgctxt "#30320"
+msgid "NAS recording finished"
+msgstr "NAS recording finished"
+
+msgctxt "#30321"
+msgid "NAS recording failed"
+msgstr "NAS recording failed"
+
+msgctxt "#30322"
+msgid "DRM-protected channel, it cannot be saved to the NAS"
+msgstr "DRM-protected channel, it cannot be saved to the NAS"
+
+msgctxt "#30323"
+msgid "This show is not available in the archive"
+msgstr "This show is not available in the archive"
+
+msgctxt "#30324"
+msgid "PIN-locked channel, it cannot be saved to the NAS"
+msgstr "PIN-locked channel, it cannot be saved to the NAS"
+
+msgctxt "#30325"
+msgid "NAS"
+msgstr "NAS"

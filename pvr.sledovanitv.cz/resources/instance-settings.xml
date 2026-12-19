@@ -148,5 +148,39 @@
       </group>
     </category>
 
+    <category id="nas" label="30300">
+      <group id="1" label="30300">
+        <setting id="nasPath" type="path" label="30301">
+          <level>0</level>
+          <default></default>
+          <constraints>
+            <writable>true</writable>
+            <allowempty>true</allowempty>
+          </constraints>
+          <control type="button" format="path">
+            <heading>30301</heading>
+          </control>
+        </setting>
+        <setting id="nasDefault" type="boolean" label="30302">
+          <level>0</level>
+          <default>true</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="nasQuality" type="integer" label="30303">
+          <level>0</level>
+          <default>0</default> <!-- highest rate to download in kbit/s, 0 = the best one -->
+          <constraints>
+            <options>
+              <option label="30304">0</option>
+              <option label="30305">2000</option>
+              <option label="30306">1000</option>
+              <option label="30307">500</option>
+            </options>
+          </constraints>
+          <control type="list" format="string" />
+        </setting>
+      </group>
+    </category>
+
   </section>
 </settings>

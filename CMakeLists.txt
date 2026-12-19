@@ -15,12 +15,18 @@ set(DEPLIBS ${JSONCPP_LIBRARIES})
 set(SLEDOVANITV_SOURCES
   src/ApiManager.cpp
   src/Data.cpp
+  src/Hls.cpp
+  src/NasRecorder.cpp
+  src/NasStore.cpp
   src/Addon.cpp)
 
 set(SLEDOVANITV_HEADERS
   src/ApiManager.h
   src/CallLimiter.hh
   src/Data.h
+  src/Hls.h
+  src/NasRecorder.h
+  src/NasStore.h
   src/Addon.h)
 
 if(WIN32)
@@ -28,7 +34,7 @@ if(WIN32)
 endif()
 
 build_addon(pvr.sledovanitv.cz SLEDOVANITV DEPLIBS)
-set_property(TARGET pvr.sledovanitv.cz PROPERTY CXX_STANDARD 14)
+set_property(TARGET pvr.sledovanitv.cz PROPERTY CXX_STANDARD 17)
 set_property(TARGET pvr.sledovanitv.cz PROPERTY CXX_STANDARD_REQUIRED ON)
 
 include(CPack)

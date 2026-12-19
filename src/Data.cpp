@@ -31,6 +31,7 @@
 #include <iostream>
 #include <json/json.h>
 #include <chrono>
+#include <cstdlib>
 #include <algorithm>
 #include <functional>
 
@@ -51,6 +52,22 @@
 
 namespace sledovanitvcz
 {
+
+// Timer type ids; 1-3 are the sledovanitv.cz cloud types (kept as before), 4 records to the NAS.
+static constexpr unsigned TIMER_TYPE_NAS = 4;
+// Client indexes of NAS timers; far above the sledovanitv.cz record ids so the two never collide.
+static constexpr unsigned NAS_TIMER_INDEX_BASE = 0x70000000;
+static const char NAS_RECORDING_PREFIX[] = "nas-";
+
+// localized strings (resources/language/*/strings.po)
+static constexpr int STR_TYPE_CLOUD_MANUAL = 30311;
+static constexpr int STR_TYPE_CLOUD_ONCE = 30312;
+static constexpr int STR_TYPE_CLOUD_REPEATING = 30313;
+static constexpr int STR_TYPE_NAS = 30310;
+static constexpr int STR_NAS_DRM = 30322;
+static constexpr int STR_NAS_NOT_IN_ARCHIVE = 30323;
+static constexpr int STR_NAS_LOCKED = 30324;
+static constexpr int STR_NAS_DIRECTORY = 30325;
 
 static unsigned DiffBetweenUtcAndLocalTime(const time_t * when = nullptr, int * isdst = nullptr)
 {
@@ -130,6 +147,28 @@ Data::Data(const kodi::addon::IInstanceInfo& instance)
       , m_loadingsRefresh, m_keepAliveDelay, m_epgCheckDelay, m_useH265, m_useAdaptive, m_showLockedChannels, m_showLockedOnlyPin);
 
   m_thread = std::thread{[this] { Process(); }};
+
+  NasRecorder::Config nas;
+  nas.nasPath = GetInstanceSettingString("nasPath");
+  // the master profile's folder: shared by all Kodi profiles, which therefore all see the same timers/recordings
+  nas.storePath = kodi::vfs::TranslateSpecialProtocol("special://masterprofile/addon_data/pvr.sledovanitv.cz/nas.json");
+  nas.userAgent = m_manager.userAgent();
+  nas.maxRate = static_cast<long>(GetInstanceSettingInt("nasQuality", 0)) * 1000; // setting is in kbit/s
+  m_nasDefault = GetInstanceSettingBoolean("nasDefault", true);
+  NasRecorder::Hooks hooks;
+  hooks.eventInfo = [this](const std::string & eventId, NasRecorder::EventInfo & info, std::string & error) {
+    ApiManager::EventTimeShift ts;
+    if (!m_manager.getEventTimeShift(eventId, ts, error))
+      return false;
+    info.url = ts.url;
+    info.actualEnd = ts.actualEndTime.empty() ? 0 : ParseDateTime(ts.actualEndTime);
+    return true;
+  };
+  hooks.changed = [this] {
+    TriggerTimerUpdate();
+    TriggerRecordingUpdate();
+  };
+  m_nas.reset(new NasRecorder{std::move(nas), std::move(hooks)});
 }
 
 template<typename Job>
@@ -535,6 +574,8 @@ bool Data::LoadEPG(time_t iStart, bool bSmallStep)
         std::string availability = epgEntry.get("availability", "none").asString();
         iptventry.availableTimeshift = availability == "timeshift" || availability == "pvr";
         iptventry.strRecordId = epgEntry["recordId"].asString();
+        const std::string available_to = epgEntry.get("availableTo", "").asString();
+        iptventry.availableTo = available_to.empty() ? 0 : ParseDateTime(available_to);
         iptventry.starRating = round(epgEntry.get("score", 0.0).asDouble());
         const Json::Value parent_rating{epgEntry.get("ratingAge", Json::nullValue)};
         iptventry.parentalRating = parent_rating.isNumeric() ? parent_rating.asInt() : 0;
@@ -777,6 +818,7 @@ bool Data::LoadPlayList(void)
     iptvchan.strStreamURL = channel.get("url", "").asString();
     iptvchan.strStreamType = channel.get("streamType", "").asString();
     iptvchan.bIsDrm = channel.get("drm", "0").asInt() != 0;
+    iptvchan.iTimeshiftAfter = channel.get("timeshiftAfterEvent", 0).asInt();
     iptvchan.iUniqueId = i + 1;
     iptvchan.iChannelNumber = i + 1;
     kodi::Log(ADDON_LOG_DEBUG, "Channel#%d %s, URL: %s", iptvchan.iUniqueId, iptvchan.strChannelName.c_str(), iptvchan.strStreamURL.c_str());
@@ -1068,12 +1110,25 @@ PVR_ERROR Data::IsEPGTagRecordable(const kodi::addon::PVREPGTag& tag, bool& isRe
     epg = m_epg;
   }
 
+  bool isPinLocked = false, isDrm = false;
   epg_entry_container_t::const_iterator epg_i;
-  PVR_ERROR ret = GetEPGData(tag, channels.get(), epg.get(), epg_i);
+  PVR_ERROR ret = GetEPGData(tag, channels.get(), epg.get(), epg_i, &isPinLocked, &isDrm);
   if (PVR_ERROR_NO_ERROR != ret)
     return ret;
 
-  isRecordable = epg_i->second.availableTimeshift && !RecordingExists(epg_i->second.strRecordId) && tag.GetStartTime() < time(nullptr);
+  const time_t now = time(nullptr);
+  const EpgEntry & entry = epg_i->second;
+  if (NasEnabled() && m_nas->Store().HasEvent(entry.strEventId))
+  {
+    // already scheduled for / saved on the NAS: don't offer a second copy
+    isRecordable = false;
+    return PVR_ERROR_NO_ERROR;
+  }
+  const bool cloud = entry.availableTimeshift && !RecordingExists(entry.strRecordId) && tag.GetStartTime() < now;
+  // the NAS also takes shows that have not started yet; the archive must keep them and the channel must not be DRM/PIN locked
+  const bool nas = NasEnabled() && entry.availableTimeshift && !entry.strEventId.empty() && !isDrm && !isPinLocked
+    && (entry.availableTo == 0 || now < entry.availableTo);
+  isRecordable = cloud || nas;
   return PVR_ERROR_NO_ERROR;
 }
 
@@ -1169,6 +1224,8 @@ PVR_ERROR Data::GetRecordingsAmount(bool deleted, int& amount)
     recordings = m_recordings;
   }
   amount = recordings->size();
+  if (NasEnabled())
+    amount += m_nas->Store().Recordings().size();
   return PVR_ERROR_NO_ERROR;
 }
 
@@ -1200,11 +1257,43 @@ PVR_ERROR Data::GetRecordings(bool deleted, kodi::addon::PVRRecordingsResultSet&
 
   std::for_each(recordings->cbegin(), recordings->cend(), insert_lambda);
 
+  if (NasEnabled())
+  {
+    for (const auto & rec : m_nas->Store().Recordings())
+    {
+      kodi::addon::PVRRecording kodiRecord;
+      kodiRecord.SetRecordingId(NAS_RECORDING_PREFIX + std::to_string(rec.id));
+      kodiRecord.SetTitle(rec.title);
+      kodiRecord.SetDirectory(kodi::addon::GetLocalizedString(STR_NAS_DIRECTORY));
+      kodiRecord.SetChannelName(rec.channelName);
+      kodiRecord.SetRecordingTime(rec.start);
+      kodiRecord.SetPlotOutline(rec.plot);
+      kodiRecord.SetPlot(rec.plot);
+      kodiRecord.SetDuration(rec.duration);
+      kodiRecord.SetLifetime(0);
+      kodiRecord.SetChannelUid(PVR_CHANNEL_INVALID_UID); // only the name is stored; a numeric uid would go stale with the channel list
+      kodiRecord.SetChannelType(PVR_RECORDING_CHANNEL_TYPE_TV);
+      results.Add(kodiRecord);
+    }
+  }
+
   return PVR_ERROR_NO_ERROR;
 }
 
 PVR_ERROR Data::GetRecordingStreamProperties(const kodi::addon::PVRRecording& recording, std::vector<kodi::addon::PVRStreamProperty>& properties)
 {
+  const std::string recordingId = recording.GetRecordingId();
+  if (recordingId.compare(0, sizeof(NAS_RECORDING_PREFIX) - 1, NAS_RECORDING_PREFIX) == 0)
+  {
+    NasRecording nasRecording;
+    if (!NasEnabled() || !m_nas->Store().GetRecording(std::atoi(recordingId.c_str() + sizeof(NAS_RECORDING_PREFIX) - 1), nasRecording))
+      return PVR_ERROR_INVALID_PARAMETERS;
+    // a plain file on the NAS: no inputstream add-on, Kodi's own player reads it
+    properties.emplace_back(PVR_STREAM_PROPERTY_STREAMURL, nasRecording.path);
+    properties.emplace_back(PVR_STREAM_PROPERTY_MIMETYPE, "video/mp2t");
+    return PVR_ERROR_NO_ERROR;
+  }
+
   std::string streamUrl, streamType;
   bool isDrm;
   PVR_ERROR ret = GetRecordingStreamUrl(recording.GetRecordingId(), streamUrl, streamType, isDrm);
@@ -1251,23 +1340,51 @@ PVR_ERROR Data::GetTimerTypes(std::vector<kodi::addon::PVRTimerType>& types)
 {
   kodi::Log(ADDON_LOG_DEBUG, "%s", __FUNCTION__);
 
+  const bool nas = NasEnabled();
+  // with the NAS on, the types get names that tell the two apart
+  auto describe = [nas](kodi::addon::PVRTimerType & type, int stringId) {
+    type.SetDescription(nas ? kodi::addon::GetLocalizedString(stringId) : std::string());
+  };
+
   int id = 0;
   kodi::addon::PVRTimerType type;
+  std::vector<kodi::addon::PVRTimerType> cloud;
 
   type.SetId(++id);
   type.SetAttributes(PVR_TIMER_TYPE_IS_MANUAL | PVR_TIMER_TYPE_SUPPORTS_CHANNELS | PVR_TIMER_TYPE_SUPPORTS_START_TIME);
+  describe(type, STR_TYPE_CLOUD_MANUAL);
   kodi::Log(ADDON_LOG_DEBUG, "%s - id %i attributes: 0x%x", __FUNCTION__, id, type.GetAttributes());
-  types.push_back(type);
+  cloud.push_back(type);
 
   type.SetId(++id);
   type.SetAttributes(PVR_TIMER_TYPE_REQUIRES_EPG_TAG_ON_CREATE | PVR_TIMER_TYPE_SUPPORTS_CHANNELS | PVR_TIMER_TYPE_SUPPORTS_START_TIME);
+  describe(type, STR_TYPE_CLOUD_ONCE);
   kodi::Log(ADDON_LOG_DEBUG, "%s - id %i attributes: 0x%x", __FUNCTION__, id, type.GetAttributes());
-  types.push_back(type);
+  cloud.push_back(type);
 
   type.SetId(++id);
   type.SetAttributes(PVR_TIMER_TYPE_IS_REPEATING | PVR_TIMER_TYPE_REQUIRES_EPG_TAG_ON_CREATE | PVR_TIMER_TYPE_SUPPORTS_CHANNELS | PVR_TIMER_TYPE_SUPPORTS_START_TIME);
+  describe(type, STR_TYPE_CLOUD_REPEATING);
   kodi::Log(ADDON_LOG_DEBUG, "%s - id %i attributes: 0x%x", __FUNCTION__, id, type.GetAttributes());
-  types.push_back(type);
+  cloud.push_back(type);
+
+  if (nas)
+  {
+    // One-time, EPG based (the same attributes as the cloud type 2). Kodi's "Record" button takes the FIRST client
+    // type that fits, so the order here decides where plain "Record" goes.
+    kodi::addon::PVRTimerType nasType;
+    nasType.SetId(TIMER_TYPE_NAS);
+    nasType.SetAttributes(PVR_TIMER_TYPE_REQUIRES_EPG_TAG_ON_CREATE | PVR_TIMER_TYPE_SUPPORTS_CHANNELS | PVR_TIMER_TYPE_SUPPORTS_START_TIME);
+    nasType.SetDescription(kodi::addon::GetLocalizedString(STR_TYPE_NAS));
+    kodi::Log(ADDON_LOG_DEBUG, "%s - id %u (NAS) attributes: 0x%x, %s by default", __FUNCTION__, TIMER_TYPE_NAS, nasType.GetAttributes(), m_nasDefault ? "used" : "not used");
+    if (m_nasDefault)
+      types.push_back(nasType);
+    types.insert(types.end(), cloud.begin(), cloud.end());
+    if (!m_nasDefault)
+      types.push_back(nasType);
+  }
+  else
+    types = std::move(cloud);
 
   return PVR_ERROR_NO_ERROR;
 }
@@ -1280,7 +1397,26 @@ PVR_ERROR Data::GetTimersAmount(int& amount)
     timers = m_timers;
   }
   amount = timers->size();
+  if (NasEnabled())
+    amount += m_nas->Store().Timers().size();
   return PVR_ERROR_NO_ERROR;
+}
+
+int Data::ChannelUidOf(const std::string & channelId, int fallback) const
+{
+  // Kodi's channel uid is the position in the current channel list, so it can change; look the channel up by id
+  if (!channelId.empty())
+  {
+    decltype (m_channels) channels;
+    {
+      std::lock_guard<std::mutex> critical(m_mutex);
+      channels = m_channels;
+    }
+    const auto channel_i = std::find_if(channels->cbegin(), channels->cend(), [&channelId] (const Channel & c) { return c.strId == channelId; });
+    if (channel_i != channels->cend())
+      return channel_i->iUniqueId;
+  }
+  return fallback;
 }
 
 
@@ -1310,11 +1446,105 @@ PVR_ERROR Data::GetTimers(kodi::addon::PVRTimersResultSet& results)
     results.Add(kodiTimer);
   }
 
+  if (NasEnabled())
+  {
+    for (const auto & nasTimer : m_nas->Store().Timers())
+    {
+      kodi::addon::PVRTimer kodiTimer;
+
+      kodiTimer.SetClientIndex(NAS_TIMER_INDEX_BASE + nasTimer.id);
+      kodiTimer.SetClientChannelUid(ChannelUidOf(nasTimer.channelId, nasTimer.channelUid));
+      kodiTimer.SetStartTime(nasTimer.start);
+      kodiTimer.SetEndTime(nasTimer.end);
+      kodiTimer.SetState(nasTimer.state == NasTimer::RECORDING ? PVR_TIMER_STATE_RECORDING
+          : nasTimer.state == NasTimer::FAILED ? PVR_TIMER_STATE_ERROR : PVR_TIMER_STATE_SCHEDULED);
+      kodiTimer.SetTimerType(TIMER_TYPE_NAS);
+      kodiTimer.SetTitle(nasTimer.title);
+      kodiTimer.SetSummary(nasTimer.lastError.empty() ? nasTimer.plot : nasTimer.lastError);
+      kodiTimer.SetEPGUid(nasTimer.broadcastId);
+
+      results.Add(kodiTimer);
+    }
+  }
+
+  return PVR_ERROR_NO_ERROR;
+}
+
+PVR_ERROR Data::AddNasTimer(const kodi::addon::PVRTimer& timer)
+{
+  if (!NasEnabled())
+    return PVR_ERROR_REJECTED;
+
+  decltype (m_channels) channels;
+  decltype (m_epg) epg;
+  {
+    std::lock_guard<std::mutex> critical(m_mutex);
+    channels = m_channels;
+    epg = m_epg;
+  }
+
+  const auto channel_i = std::find_if(channels->cbegin(), channels->cend(), [&timer] (const Channel & ch) { return ch.iUniqueId == timer.GetClientChannelUid(); });
+  if (channel_i == channels->cend())
+  {
+    kodi::Log(ADDON_LOG_ERROR, "%s - channel not found", __FUNCTION__);
+    return PVR_ERROR_SERVER_ERROR;
+  }
+  const auto epg_channel_i = epg->find(channel_i->strId);
+  if (epg_channel_i == epg->cend())
+  {
+    kodi::Log(ADDON_LOG_ERROR, "%s - epg channel not found", __FUNCTION__);
+    return PVR_ERROR_SERVER_ERROR;
+  }
+  const auto epg_i = epg_channel_i->second.epg.find(timer.GetStartTime());
+  if (epg_i == epg_channel_i->second.epg.cend())
+  {
+    kodi::Log(ADDON_LOG_ERROR, "%s - event not found", __FUNCTION__);
+    return PVR_ERROR_SERVER_ERROR;
+  }
+  const EpgEntry & entry = epg_i->second;
+
+  if (channel_i->bIsDrm)
+  {
+    kodi::QueueNotification(QUEUE_WARNING, entry.strTitle, kodi::addon::GetLocalizedString(STR_NAS_DRM));
+    return PVR_ERROR_REJECTED;
+  }
+  if (channel_i->bIsPinLocked)
+  {
+    kodi::QueueNotification(QUEUE_WARNING, entry.strTitle, kodi::addon::GetLocalizedString(STR_NAS_LOCKED));
+    return PVR_ERROR_REJECTED;
+  }
+  if (!entry.availableTimeshift || entry.strEventId.empty())
+  {
+    kodi::QueueNotification(QUEUE_WARNING, entry.strTitle, kodi::addon::GetLocalizedString(STR_NAS_NOT_IN_ARCHIVE));
+    return PVR_ERROR_REJECTED;
+  }
+  if (m_nas->Store().HasEvent(entry.strEventId))
+    return PVR_ERROR_ALREADY_PRESENT;
+
+  NasTimer nasTimer;
+  nasTimer.eventId = entry.strEventId;
+  nasTimer.channelId = channel_i->strId;
+  nasTimer.channelName = channel_i->strChannelName;
+  nasTimer.channelUid = channel_i->iUniqueId;
+  nasTimer.broadcastId = entry.iBroadcastId;
+  nasTimer.title = entry.strTitle;
+  nasTimer.plot = entry.strPlot;
+  nasTimer.start = entry.startTime;
+  nasTimer.end = entry.endTime;
+  nasTimer.availableTo = entry.availableTo;
+  nasTimer.padAfter = channel_i->iTimeshiftAfter;
+  const int id = m_nas->Store().AddTimer(std::move(nasTimer));
+  kodi::Log(ADDON_LOG_INFO, "NAS timer %d added: %s on %s, %s", id, entry.strTitle.c_str(), channel_i->strChannelName.c_str(), ApiManager::formatTime(entry.startTime).c_str());
+  m_nas->Wake();
+  TriggerTimerUpdate();
   return PVR_ERROR_NO_ERROR;
 }
 
 PVR_ERROR Data::AddTimer(const kodi::addon::PVRTimer& timer)
 {
+  if (timer.GetTimerType() == TIMER_TYPE_NAS)
+    return AddNasTimer(timer);
+
   decltype (m_channels) channels;
   decltype (m_epg) epg;
   {
@@ -1363,6 +1593,16 @@ PVR_ERROR Data::AddTimer(const kodi::addon::PVRTimer& timer)
 
 PVR_ERROR Data::DeleteRecording(const kodi::addon::PVRRecording& recording)
 {
+  const std::string recordingId = recording.GetRecordingId();
+  if (recordingId.compare(0, sizeof(NAS_RECORDING_PREFIX) - 1, NAS_RECORDING_PREFIX) == 0)
+  {
+    if (NasEnabled() && m_nas->DeleteRecording(std::atoi(recordingId.c_str() + sizeof(NAS_RECORDING_PREFIX) - 1)))
+    {
+      TriggerRecordingUpdate();
+      return PVR_ERROR_NO_ERROR;
+    }
+    return PVR_ERROR_SERVER_ERROR;
+  }
   if (m_manager.deleteRecord(recording.GetRecordingId()))
   {
     SetLoadRecordings();
@@ -1373,6 +1613,15 @@ PVR_ERROR Data::DeleteRecording(const kodi::addon::PVRRecording& recording)
 
 PVR_ERROR Data::DeleteTimer(const kodi::addon::PVRTimer& timer, bool forceDelete)
 {
+  if (timer.GetClientIndex() >= NAS_TIMER_INDEX_BASE)
+  {
+    if (NasEnabled() && m_nas->DeleteTimer(static_cast<int>(timer.GetClientIndex() - NAS_TIMER_INDEX_BASE)))
+    {
+      TriggerTimerUpdate();
+      return PVR_ERROR_NO_ERROR;
+    }
+    return PVR_ERROR_SERVER_ERROR;
+  }
   if (m_manager.deleteRecord(std::to_string((timer.GetClientIndex()))))
   {
     SetLoadRecordings();
