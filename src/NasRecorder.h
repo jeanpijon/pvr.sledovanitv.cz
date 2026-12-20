@@ -51,6 +51,8 @@ public:
     //! Ask the backend where to download \p timer from: its archive event, or its cloud recording if the timer has a
     //! recordId. On failure fill \p error.
     std::function<bool(const NasTimer& timer, SourceInfo& info, std::string& error)> source;
+    //! What the backend knows about the event (for filing the copy); false if it cannot be asked right now.
+    std::function<bool(const std::string& eventId, const std::string& title, NasMeta& meta)> detail;
     //! Timers or recordings changed, Kodi should read them again.
     std::function<void()> changed;
   };
@@ -71,6 +73,9 @@ public:
   bool DeleteTimer(int id);
   //! Remove a finished recording and its files.
   bool DeleteRecording(int id);
+  //! Ask the recordings filer on the server to move the finished copy \p recording into the library (target:
+  //! NAS_TARGET_*). Stores the metadata given with it and writes the job file next to the media file.
+  bool FileRecording(NasRecording recording, const std::string& target, std::string& error);
   //! Look at the timers soon (after one was added).
   void Wake();
 
@@ -78,6 +83,8 @@ private:
   void Run();
   bool Persist(const std::string& json) const;
   bool PickDue(NasTimer& timer, time_t now);
+  void CheckFiled();
+  bool WriteJob(const NasRecording& recording, const std::string& target) const;
   void Process(NasTimer timer);
   bool Download(const NasTimer& timer, NasRecording& recording, std::string& error, bool& permanent);
   bool FetchText(const std::string& url, std::string& text, std::string& error) const;
@@ -98,6 +105,7 @@ private:
   std::atomic<bool> m_wake{false};
   std::atomic<int> m_activeId{0}; //!< timer being downloaded, 0 = none
   std::atomic<int> m_abortId{0};  //!< timer whose download should be abandoned (deleted by the user)
+  time_t m_nextFiledCheck = 0;
 };
 
 } // namespace sledovanitvcz

@@ -229,3 +229,43 @@ msgstr "Uloženo na NAS"
 msgctxt "#30340"
 msgid "Save cloud recordings to the NAS this many days before they expire (0 = off)"
 msgstr "Ukládat cloudové nahrávky na NAS tolik dní před vypršením (0 = vypnuto)"
+
+msgctxt "#30350"
+msgid "Move into the library..."
+msgstr "Přesunout do knihovny..."
+
+msgctxt "#30351"
+msgid "File the copy as"
+msgstr "Zařadit kopii jako"
+
+msgctxt "#30352"
+msgid "Movie (kids)"
+msgstr "Film (děti)"
+
+msgctxt "#30353"
+msgid "Movie (grownups)"
+msgstr "Film (dospělí)"
+
+msgctxt "#30354"
+msgid "TV show (kids)"
+msgstr "Seriál (děti)"
+
+msgctxt "#30355"
+msgid "TV show (grownups)"
+msgstr "Seriál (dospělí)"
+
+msgctxt "#30356"
+msgid "Recordings only (not in the library)"
+msgstr "Jen nahrávky (mimo knihovnu)"
+
+msgctxt "#30357"
+msgid "Handed to the library filer"
+msgstr "Předáno třídiči knihovny"
+
+msgctxt "#30358"
+msgid "Only copies on the NAS can be moved"
+msgstr "Přesunout lze jen kopie na NAS"
+
+msgctxt "#30359"
+msgid "Cannot be filed: the file is gone or the job cannot be written"
+msgstr "Nelze zařadit: soubor chybí nebo nejde zapsat úlohu"

@@ -58,6 +58,20 @@ bool ReadAll(const std::string& url, std::string& out, size_t sizeHint = 0)
   return true;
 }
 
+//! "dir/name.ts" -> "dir/name"
+std::string WithoutExtension(const std::string& path)
+{
+  const size_t dot = path.rfind('.');
+  const size_t slash = path.rfind('/');
+  return dot != std::string::npos && (slash == std::string::npos || dot > slash) ? path.substr(0, dot) : path;
+}
+
+std::string FileName(const std::string& path)
+{
+  const size_t slash = path.rfind('/');
+  return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+
 bool WriteAll(const std::string& path, const std::string& data)
 {
   kodi::vfs::CFile file;
@@ -171,10 +185,10 @@ bool NasRecorder::DeleteRecording(int id)
     return false;
   if (!rec.path.empty())
   {
+    const std::string base = WithoutExtension(rec.path);
     kodi::vfs::DeleteFile(rec.path);
-    const size_t dot = rec.path.rfind(".ts");
-    if (dot != std::string::npos)
-      kodi::vfs::DeleteFile(rec.path.substr(0, dot) + ".nfo");
+    kodi::vfs::DeleteFile(base + ".nfo");
+    kodi::vfs::DeleteFile(base + ".job.json"); // the filer has not picked it up yet
   }
   return true;
 }
@@ -199,10 +213,88 @@ void NasRecorder::Run()
       Process(timer);
       continue;
     }
+    if (time(nullptr) >= m_nextFiledCheck)
+    {
+      CheckFiled();
+      m_nextFiledCheck = time(nullptr) + 300;
+    }
     std::unique_lock<std::mutex> lock(m_mutex);
     m_cv.wait_for(lock, std::chrono::seconds{30}, [this] { return m_stop.load() || m_wake.load(); });
     m_wake = false;
   }
+}
+
+//! The recordings filer moves finished copies out of the recordings folder. Find out which ones are gone, so that
+//! they are no longer listed under Recordings (the library shows them), and where a copy was remuxed in place.
+void NasRecorder::CheckFiled()
+{
+  if (!kodi::vfs::DirectoryExists(WithSeparator(m_config.nasPath)))
+    return; // the NAS is not reachable: that says nothing about the files
+  bool changed = false;
+  for (NasRecording r : m_store.Recordings())
+  {
+    if (r.filed || r.path.empty() || kodi::vfs::FileExists(r.path))
+      continue;
+    const std::string base = WithoutExtension(r.path);
+    if (kodi::vfs::FileExists(base + ".job.json"))
+      continue; // the filer is working on it
+    const std::string mkv = base + ".mkv";
+    if (kodi::vfs::FileExists(mkv))
+    {
+      r.path = mkv; // remuxed in place
+      kodi::Log(ADDON_LOG_INFO, "NAS: '%s' is now %s", r.title.c_str(), FileName(mkv).c_str());
+    }
+    else
+    {
+      r.filed = true;
+      kodi::Log(ADDON_LOG_INFO, "NAS: '%s' was filed into the library", r.title.c_str());
+    }
+    m_store.UpdateRecording(r);
+    changed = true;
+  }
+  if (changed && m_hooks.changed)
+    m_hooks.changed();
+}
+
+bool NasRecorder::WriteJob(const NasRecording& recording, const std::string& target) const
+{
+  const std::string job = WithoutExtension(recording.path) + ".job.json";
+  const std::string tmp = job + ".part"; // the filer ignores it until the rename
+  if (!WriteAll(tmp, NasBuildJob(recording, target, FileName(recording.path))))
+    return false;
+  kodi::vfs::DeleteFile(job);
+  if (!kodi::vfs::RenameFile(tmp, job))
+  {
+    kodi::vfs::DeleteFile(tmp);
+    return false;
+  }
+  kodi::Log(ADDON_LOG_INFO, "NAS: '%s' queued for the library filer as %s", recording.title.c_str(), target.c_str());
+  return true;
+}
+
+bool NasRecorder::FileRecording(NasRecording recording, const std::string& target, std::string& error)
+{
+  if (!NasIsTarget(target))
+  {
+    error = "unknown target";
+    return false;
+  }
+  if (recording.path.empty() || !kodi::vfs::FileExists(recording.path))
+  {
+    error = "the file is not on the NAS any more";
+    return false;
+  }
+  if (!m_store.UpdateRecording(recording))
+  {
+    error = "unknown recording";
+    return false;
+  }
+  if (!WriteJob(recording, target))
+  {
+    error = "cannot write the job file";
+    return false;
+  }
+  return true;
 }
 
 bool NasRecorder::PickDue(NasTimer& timer, time_t now)
@@ -336,6 +428,14 @@ std::string NasRecorder::UniquePath(const std::string& dir, const std::string& b
 
 bool NasRecorder::Download(const NasTimer& timer, NasRecording& recording, std::string& error, bool& permanent)
 {
+  // what the backend knows about the show decides where the copy is filed; a hiccup is retried a few times only
+  NasMeta meta = timer.meta;
+  if (!meta.valid && !timer.eventId.empty() && m_hooks.detail && !m_hooks.detail(timer.eventId, timer.title, meta) && timer.attempts < 3)
+  {
+    error = "cannot read the details of the show";
+    return false;
+  }
+
   SourceInfo info;
   if (!m_hooks.source || !m_hooks.source(timer, info, error))
     return false;
@@ -461,6 +561,9 @@ bool NasRecorder::Download(const NasTimer& timer, NasRecording& recording, std::
 
   recording.eventId = timer.eventId;
   recording.sourceId = timer.recordId;
+  recording.showName = name;
+  recording.channelId = timer.channelId;
+  recording.meta = meta;
   recording.title = timer.title;
   recording.plot = timer.plot;
   recording.channelName = timer.channelName;
@@ -469,6 +572,9 @@ bool NasRecorder::Download(const NasTimer& timer, NasRecording& recording, std::
   recording.duration = static_cast<int>(hls::Duration(playlist, count) + 0.5);
   recording.path = path;
   WriteAll(path.substr(0, path.size() - 3) + ".nfo", NasBuildNfo(recording)); // not essential, the file plays without
+  const std::string target = NasIsTarget(timer.target) ? timer.target : NasGuessTarget(meta, timer.channelId);
+  if (!WriteJob(recording, target))
+    kodi::Log(ADDON_LOG_WARNING, "NAS: cannot write the job file for '%s', it stays a .ts in the recordings folder", timer.title.c_str());
   return true;
 }
 

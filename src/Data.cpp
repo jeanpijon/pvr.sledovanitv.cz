@@ -41,6 +41,7 @@
 #include "kodi/General.h"
 #include "kodi/Filesystem.h"
 #include "kodi/gui/dialogs/Numeric.h"
+#include "kodi/gui/dialogs/Select.h"
 
 #if defined(TARGET_WINDOWS)
 # define LOCALTIME_R(src, dst) localtime_s(dst, src)
@@ -77,9 +78,20 @@ static constexpr int STR_CANNOT_SAVE = 30335;
 static constexpr int STR_IS_NAS = 30336;
 static constexpr int STR_NOTHING_NEW = 30337;
 static constexpr int STR_SAVED_MARK = 30338;
+static constexpr int STR_MENU_FILE = 30350;
+static constexpr int STR_TARGET_HEADING = 30351;
+static constexpr int STR_TARGET_MOVIE_KIDS = 30352;
+static constexpr int STR_TARGET_MOVIE_GROWNUPS = 30353;
+static constexpr int STR_TARGET_SHOW_KIDS = 30354;
+static constexpr int STR_TARGET_SHOW_GROWNUPS = 30355;
+static constexpr int STR_TARGET_RECORDINGS = 30356;
+static constexpr int STR_HANDED_OVER = 30357;
+static constexpr int STR_ONLY_NAS = 30358;
+static constexpr int STR_CANNOT_FILE = 30359;
 // ids of the recording menu hooks
 static constexpr unsigned MENUHOOK_SAVE_ONE = 1;
 static constexpr unsigned MENUHOOK_SAVE_ALL = 2;
+static constexpr unsigned MENUHOOK_FILE = 3;
 
 static unsigned DiffBetweenUtcAndLocalTime(const time_t * when = nullptr, int * isdst = nullptr)
 {
@@ -189,6 +201,9 @@ Data::Data(const kodi::addon::IInstanceInfo& instance)
     info.actualEnd = ts.actualEndTime.empty() ? 0 : ParseDateTime(ts.actualEndTime);
     return true;
   };
+  hooks.detail = [this](const std::string & eventId, const std::string & title, NasMeta & meta) {
+    return FetchMeta(eventId, title, meta);
+  };
   hooks.changed = [this] {
     TriggerTimerUpdate();
     TriggerRecordingUpdate();
@@ -199,6 +214,7 @@ Data::Data(const kodi::addon::IInstanceInfo& instance)
     // context menu of a recording; Kodi requires hooks to be added in the constructor
     AddMenuHook(kodi::addon::PVRMenuhook(MENUHOOK_SAVE_ONE, STR_MENU_SAVE_ONE, PVR_MENUHOOK_RECORDING));
     AddMenuHook(kodi::addon::PVRMenuhook(MENUHOOK_SAVE_ALL, STR_MENU_SAVE_ALL, PVR_MENUHOOK_RECORDING));
+    AddMenuHook(kodi::addon::PVRMenuhook(MENUHOOK_FILE, STR_MENU_FILE, PVR_MENUHOOK_RECORDING));
   }
 
   // last: the job thread uses m_nas
@@ -734,6 +750,7 @@ bool Data::LoadRecordings()
       iptvrecording.duration = duration;
       iptvrecording.bRadio = channel_i != channels->cend() && channel_i->bIsRadio;
       iptvrecording.strChannelId = str_ch_id;
+      iptvrecording.strEventId = record["event"].isObject() ? record["event"].get("eventId", "").asString() : std::string();
       iptvrecording.strRuleId = record["ruleId"].isNumeric() ? std::to_string(record["ruleId"].asInt64()) : std::string();
       const std::string expires = record.get("expires", "").asString();
       iptvrecording.expiresAt = expires.empty() ? 0 : ParseDateTime(expires + " 23:59");
@@ -824,15 +841,24 @@ bool Data::LoadRecordings()
   return true;
 }
 
-int Data::QueuePersist(const Recording & recording)
+int Data::PersistRefusal(const Recording & recording) const
 {
   if (recording.bIsDrm || recording.bIsLocked)
     return STR_CANNOT_SAVE;
   if (m_nas->Store().HasSource(recording.strRecordId))
     return STR_ALREADY_QUEUED;
+  return 0;
+}
+
+int Data::QueuePersist(const Recording & recording, const std::string & target)
+{
+  if (const int refusal = PersistRefusal(recording))
+    return refusal;
 
   NasTimer job;
   job.recordId = recording.strRecordId;
+  job.eventId = recording.strEventId;
+  job.target = NasIsTarget(target) ? target : std::string();
   job.showName = NasShowName(recording.strTitle);
   job.title = recording.strTitle;
   job.plot = recording.strPlotOutline;
@@ -845,8 +871,81 @@ int Data::QueuePersist(const Recording & recording)
   job.padAfter = 0;
   m_nas->Store().AddTimer(std::move(job));
   m_nas->Store().MarkHandled(recording.strRecordId);
-  kodi::Log(ADDON_LOG_INFO, "NAS: queued cloud recording %s '%s'", recording.strRecordId.c_str(), recording.strTitle.c_str());
+  kodi::Log(ADDON_LOG_INFO, "NAS: queued cloud recording %s '%s' (%s)", recording.strRecordId.c_str(), recording.strTitle.c_str()
+      , target.empty() ? "target guessed later" : target.c_str());
   return 0;
+}
+
+bool Data::FetchMeta(const std::string & eventId, const std::string & title, NasMeta & meta)
+{
+  if (eventId.empty())
+    return false;
+  std::string response, error;
+  if (!m_manager.getEventDetail(eventId, response, error))
+  {
+    kodi::Log(ADDON_LOG_WARNING, "NAS: no details for event %s: %s", eventId.c_str(), error.c_str());
+    return false;
+  }
+  return NasParseEpgEvent(response, title, meta);
+}
+
+std::string Data::ChooseTarget(const std::string & show, const std::string & guess)
+{
+  static const char * const targets[] = {NAS_TARGET_MOVIE_KIDS, NAS_TARGET_MOVIE_GROWNUPS, NAS_TARGET_SHOW_KIDS, NAS_TARGET_SHOW_GROWNUPS, NAS_TARGET_RECORDINGS};
+  static const int labels[] = {STR_TARGET_MOVIE_KIDS, STR_TARGET_MOVIE_GROWNUPS, STR_TARGET_SHOW_KIDS, STR_TARGET_SHOW_GROWNUPS, STR_TARGET_RECORDINGS};
+  std::vector<std::string> entries;
+  int selected = 4;
+  for (size_t i = 0; i < 5; ++i)
+  {
+    entries.push_back(kodi::addon::GetLocalizedString(labels[i]));
+    if (guess == targets[i])
+      selected = static_cast<int>(i);
+  }
+  const int choice = kodi::gui::dialogs::Select::Show(kodi::addon::GetLocalizedString(STR_TARGET_HEADING) + ": " + show, entries, selected);
+  return choice >= 0 && choice < 5 ? targets[choice] : std::string();
+}
+
+PVR_ERROR Data::FileNasRecording(int id)
+{
+  NasRecording rec;
+  if (!m_nas->Store().GetRecording(id, rec))
+    return PVR_ERROR_INVALID_PARAMETERS;
+
+  // the cloud recording this is a copy of knows the event and the channel (a copy made before 21.99.2 does not)
+  if (!rec.sourceId.empty())
+  {
+    decltype (m_recordings) recordings;
+    {
+      std::lock_guard<std::mutex> critical(m_mutex);
+      recordings = m_recordings;
+    }
+    const auto cloud = std::find_if(recordings->cbegin(), recordings->cend(), [&rec] (const Recording & r) { return r.strRecordId == rec.sourceId; });
+    if (cloud != recordings->cend())
+    {
+      if (rec.eventId.empty())
+        rec.eventId = cloud->strEventId;
+      if (rec.channelId.empty())
+        rec.channelId = cloud->strChannelId;
+    }
+  }
+  if (rec.showName.empty())
+    rec.showName = NasShowName(rec.title);
+  if (!rec.meta.valid)
+    FetchMeta(rec.eventId, rec.title, rec.meta);
+
+  const std::string target = ChooseTarget(rec.showName, NasGuessTarget(rec.meta, rec.channelId));
+  if (target.empty())
+    return PVR_ERROR_NO_ERROR; // cancelled
+
+  std::string error;
+  if (!m_nas->FileRecording(rec, target, error))
+  {
+    kodi::Log(ADDON_LOG_WARNING, "NAS: cannot file '%s': %s", rec.title.c_str(), error.c_str());
+    kodi::QueueNotification(QUEUE_WARNING, rec.title, kodi::addon::GetLocalizedString(STR_CANNOT_FILE));
+    return PVR_ERROR_NO_ERROR;
+  }
+  kodi::QueueNotification(QUEUE_INFO, rec.title, kodi::addon::GetLocalizedString(STR_HANDED_OVER));
+  return PVR_ERROR_NO_ERROR;
 }
 
 void Data::AutoSaveCloud()
@@ -879,7 +978,7 @@ void Data::AutoSaveCloud()
   for (const auto & id : ids)
   {
     const auto rec_i = std::find_if(recordings->cbegin(), recordings->cend(), [&id] (const Recording & r) { return r.strRecordId == id; });
-    if (rec_i != recordings->cend() && QueuePersist(*rec_i) == 0)
+    if (rec_i != recordings->cend() && QueuePersist(*rec_i, std::string()) == 0)
       ++queued;
   }
   if (queued > 0)
@@ -898,7 +997,17 @@ PVR_ERROR Data::CallRecordingMenuHook(const kodi::addon::PVRMenuhook& menuhook, 
     return PVR_ERROR_NO_ERROR;
 
   const std::string recordingId = item.GetRecordingId();
-  if (recordingId.compare(0, sizeof(NAS_RECORDING_PREFIX) - 1, NAS_RECORDING_PREFIX) == 0)
+  const bool isNas = recordingId.compare(0, sizeof(NAS_RECORDING_PREFIX) - 1, NAS_RECORDING_PREFIX) == 0;
+  if (menuhook.GetHookId() == MENUHOOK_FILE)
+  {
+    if (!isNas)
+    {
+      kodi::QueueNotification(QUEUE_INFO, item.GetTitle(), kodi::addon::GetLocalizedString(STR_ONLY_NAS));
+      return PVR_ERROR_NO_ERROR;
+    }
+    return FileNasRecording(std::atoi(recordingId.c_str() + sizeof(NAS_RECORDING_PREFIX) - 1));
+  }
+  if (isNas)
   {
     kodi::QueueNotification(QUEUE_INFO, item.GetTitle(), kodi::addon::GetLocalizedString(STR_IS_NAS));
     return PVR_ERROR_NO_ERROR;
@@ -913,6 +1022,23 @@ PVR_ERROR Data::CallRecordingMenuHook(const kodi::addon::PVRMenuhook& menuhook, 
   if (rec_i == recordings->cend())
     return PVR_ERROR_INVALID_PARAMETERS;
   const Recording & chosen = *rec_i;
+  const std::string show = NasShowName(chosen.strTitle);
+
+  if (menuhook.GetHookId() == MENUHOOK_SAVE_ONE)
+  {
+    if (const int refusal = PersistRefusal(chosen))
+    {
+      kodi::QueueNotification(QUEUE_WARNING, chosen.strTitle, kodi::addon::GetLocalizedString(refusal));
+      return PVR_ERROR_NO_ERROR;
+    }
+  }
+
+  // where the copy belongs: the user decides, with what the backend knows about the show as the suggestion
+  NasMeta meta;
+  FetchMeta(chosen.strEventId, chosen.strTitle, meta);
+  const std::string target = ChooseTarget(show, NasGuessTarget(meta, chosen.strChannelId));
+  if (target.empty())
+    return PVR_ERROR_NO_ERROR; // cancelled
 
   int queued = 0;
   if (menuhook.GetHookId() == MENUHOOK_SAVE_ALL)
@@ -922,15 +1048,14 @@ PVR_ERROR Data::CallRecordingMenuHook(const kodi::addon::PVRMenuhook& menuhook, 
     for (const auto & rec : *recordings)
     {
       const bool sameShow = !chosen.strRuleId.empty() ? rec.strRuleId == chosen.strRuleId
-        : rec.strRuleId.empty() && NasShowName(rec.strTitle) == NasShowName(chosen.strTitle);
+        : rec.strRuleId.empty() && NasShowName(rec.strTitle) == show;
       if (sameShow)
         same.push_back(&rec);
     }
     std::sort(same.begin(), same.end(), [] (const Recording * a, const Recording * b) { return a->startTime < b->startTime; });
     for (const Recording * rec : same)
-      if (QueuePersist(*rec) == 0)
+      if (QueuePersist(*rec, target) == 0)
         ++queued;
-    const std::string show = NasShowName(chosen.strTitle);
     if (queued > 0)
       kodi::QueueNotification(QUEUE_INFO, show, std::to_string(queued) + " " + kodi::addon::GetLocalizedString(STR_QUEUED));
     else
@@ -938,7 +1063,7 @@ PVR_ERROR Data::CallRecordingMenuHook(const kodi::addon::PVRMenuhook& menuhook, 
   }
   else
   {
-    const int refused = QueuePersist(chosen);
+    const int refused = QueuePersist(chosen, target);
     if (refused == 0)
     {
       ++queued;
@@ -1404,7 +1529,11 @@ PVR_ERROR Data::GetRecordingsAmount(bool deleted, int& amount)
   }
   amount = recordings->size();
   if (NasEnabled())
-    amount += m_nas->Store().Recordings().size();
+  {
+    for (const auto & rec : m_nas->Store().Recordings())
+      if (!rec.filed)
+        ++amount;
+  }
   return PVR_ERROR_NO_ERROR;
 }
 
@@ -1442,6 +1571,8 @@ PVR_ERROR Data::GetRecordings(bool deleted, kodi::addon::PVRRecordingsResultSet&
   {
     for (const auto & rec : m_nas->Store().Recordings())
     {
+      if (rec.filed)
+        continue; // the filer moved it into the movies/series folders, the library lists it
       kodi::addon::PVRRecording kodiRecord;
       kodiRecord.SetRecordingId(NAS_RECORDING_PREFIX + std::to_string(rec.id));
       kodiRecord.SetTitle(rec.title);
@@ -1471,7 +1602,8 @@ PVR_ERROR Data::GetRecordingStreamProperties(const kodi::addon::PVRRecording& re
       return PVR_ERROR_INVALID_PARAMETERS;
     // a plain file on the NAS: no inputstream add-on, Kodi's own player reads it
     properties.emplace_back(PVR_STREAM_PROPERTY_STREAMURL, nasRecording.path);
-    properties.emplace_back(PVR_STREAM_PROPERTY_MIMETYPE, "video/mp2t");
+    const bool matroska = nasRecording.path.size() > 4 && nasRecording.path.compare(nasRecording.path.size() - 4, 4, ".mkv") == 0;
+    properties.emplace_back(PVR_STREAM_PROPERTY_MIMETYPE, matroska ? "video/x-matroska" : "video/mp2t");
     return PVR_ERROR_NO_ERROR;
   }
 

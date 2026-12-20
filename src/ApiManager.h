@@ -94,6 +94,8 @@ public:
   };
   //! \param error receives the backend's message ("no timeshift", ...) on failure
   bool getEventTimeShift(const std::string & eventId, EventTimeShift & info, std::string & error) const;
+  //! What the backend knows about an event ("epg-event", detail "series"): the whole response on success.
+  bool getEventDetail(const std::string & eventId, std::string & response, std::string & error) const;
   const std::string & userAgent() const { return m_userAgent; }
   bool addTimer(const std::string & eventId, std::string & recordId);
   bool deleteRecord(const std::string &recId);

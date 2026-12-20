@@ -1,0 +1,19 @@
+{
+ "status": 1,
+ "event": {
+  "eventId": "ctdecko:20261220_1953pause",
+  "title": "Přestávka ve vysílání 19:53-06:00",
+  "startTime": "2026-12-20 19:53",
+  "endTime": "2026-12-21 06:00",
+  "duration": 607,
+  "channel": "ctdecko",
+  "rule": null,
+  "mdbTitleId": null,
+  "description": "",
+  "poster": "http://imageserver.srv.czcloud.i.mtvreg.com/jpg",
+  "backdrop": "http://imageserver.srv.czcloud.i.mtvreg.com/jpg",
+  "availability": "timeshift"
+ },
+ "series": null,
+ "episodes": []
+}

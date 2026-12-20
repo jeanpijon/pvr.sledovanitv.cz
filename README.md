@@ -25,14 +25,46 @@ recording can be **saved to the NAS** before that, or a show can be recorded to 
   downloads it from the replay archive, trimmed to the real end of the show, and retries until the archive drops it
   (`availableTo`, 7 or 30 days depending on the channel). The setting *"Record" saves to the NAS instead of the cloud*
   (off by default) makes the Guide's plain *Record* do this.
+- **Filing into the library.** Saving asks where the copy belongs (suggestion from what SledovaniTV knows about the show:
+  film or series, genres, channel): *Movie* or *TV show*, *kids* or *grownups*, or *Recordings only*. The add-on only
+  downloads the `.ts`; next to it it writes a `<name>.job.json` (see below) for a separate **recordings filer** that remuxes
+  the TS into Matroska (seekable, no re-encoding) and moves it into the movies/series folders. The filer is not part of
+  this add-on (the Pi's own FFmpeg has no Matroska muxer); without it the files simply stay `.ts` in the recordings
+  folder. *Recordings → NAS → Move into the library...* files a copy that was saved earlier. Once the filer has moved a
+  copy it is no longer listed under *Recordings → NAS* (the library lists it), but the cloud entry keeps its
+  "[Saved to the NAS]" mark.
 - Quality is the highest variant not above the *Quality* setting (variants are only offered when the instance logs in with
   `h265`/`adaptive`).
 - DRM channels (fMP4/Widevine) and PIN-locked channels cannot be saved. One-time recordings only (no series rules of its
   own; cloud series rules keep working in the cloud).
 - State lives in `special://masterprofile/addon_data/pvr.sledovanitv.cz/nas.json`, shared by all Kodi profiles.
 
+### Filing contract (`<name>.job.json`)
+
+Written next to `<name>.ts` after the download is complete (`<name>.job.json.part` is renamed into place, so a reader
+never sees half a file). `<name>.nfo` (a minimal Kodi episode NFO) is written too. All text is UTF-8.
+
+| key | meaning |
+|---|---|
+| `version` | 1 |
+| `file` | the media file next to the job: `<name>.ts` (remux it) or `<name>.mkv` (just move it) |
+| `target` | `movie-kids`, `movie-grownups`, `show-kids`, `show-grownups` or `recordings` (stay in place, as `.mkv`) |
+| `category`, `kids` | `movie` / `episode` / `recordings`, and the kids flag, both derived from `target` |
+| `title`, `showName`, `plot` | the recording's title as listed, the show's name without the date/episode marker, the description |
+| `channelId`, `channelName` | SledovaniTV channel id and its name |
+| `start`, `startLocal`, `duration` | epoch seconds, local time `YYYY-MM-DD HH:MM`, seconds |
+| `eventId`, `recordId` | SledovaniTV event id; cloud recording id (empty if recorded from the archive) |
+| `rule`, `year`, `genres` | `""` (film), `series` or `tvshow`; year of the film/episode, 0 if unknown; English genre names |
+| `series`, `seriesYear`, `seriesTitle` | the show's own name ("The Simpsons"), its first year, "The Simpsons, Season 5" |
+| `season`, `episode` | only set where the title spells the number out (`(18)`, `(S1E2)`); 0 = unknown |
+| `posterUrl` | poster image (no credentials in it) |
+
+The filer is expected to delete the `.ts`, the `.nfo` and the job file when it is done, and to leave the `.ts` and rename
+the job to `.job.failed.json` if it cannot. The add-on notices that the `.ts` is gone (it also looks for a `.mkv` of the
+same name, the "recordings only" case) and stops listing the copy under *Recordings → NAS*.
+
 Code: `src/NasRecorder.*` (worker thread, download), `src/NasStore.*` (state, scheduling, naming, show names, auto-save
-selection; no Kodi API), `src/Hls.*` (playlist parsing; no Kodi API); the hooks into the PVR API are in `src/Data.cpp`.
+selection, the job file; no Kodi API), `src/Hls.*` (playlist parsing; no Kodi API); the hooks into the PVR API are in `src/Data.cpp`.
 Version `21.99.x` so the official repository never replaces it.
 
 Build and test need only Docker:

@@ -581,6 +581,27 @@ bool ApiManager::getEventTimeShift(const std::string &eventId, EventTimeShift & 
   return true;
 }
 
+bool ApiManager::getEventDetail(const std::string &eventId, std::string & response, std::string & error) const
+{
+  ApiParams_t param;
+  param.emplace_back("eventId", eventId);
+  param.emplace_back("detail", "series");
+
+  response = apiCall("epg-event", param);
+  if (response.empty())
+  {
+    error = "not logged in";
+    return false;
+  }
+  Json::Value root;
+  if (!isSuccess(response, root))
+  {
+    error = root.get("error", "request failed").asString();
+    return false;
+  }
+  return true;
+}
+
 bool ApiManager::addTimer(const std::string &eventId, std::string & recordId)
 {
   ApiParams_t param;

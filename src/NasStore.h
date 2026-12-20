@@ -24,6 +24,22 @@
 namespace sledovanitvcz
 {
 
+//! What sledovanitv.cz knows about a show (api/epg-event, detail "series"); decides where a copy is filed.
+struct NasMeta
+{
+  bool valid = false;               //!< false = nothing is known, the file is named after its title only
+  std::string rule;                 //!< "" = a film or a one-off, "series", "tvshow"
+  int year = 0;                     //!< of the film / episode, 0 = unknown
+  std::vector<std::string> genres;  //!< English names as sledovanitv.cz gives them
+  std::string seriesTitle;          //!< "The Simpsons, Season 5"
+  std::string series;               //!< the show's own name, "The Simpsons"
+  int seriesYear = 0;               //!< first year of the show
+  int season = 0;                   //!< 0 = unknown
+  int episode = 0;                  //!< 0 = unknown
+  std::string description;
+  std::string posterUrl;
+};
+
 struct NasTimer
 {
   enum State
@@ -47,6 +63,8 @@ struct NasTimer
   time_t end = 0;
   time_t availableTo = 0; //!< the archive keeps the event until then (0 = unknown)
   int padAfter = 0;       //!< seconds the archive keeps recording after the scheduled end (channel's timeshiftAfterEvent)
+  std::string target; //!< where to file the copy (NAS_TARGET_*), empty = guess from the metadata
+  NasMeta meta;       //!< filled in when the download starts, if the event is known
   State state = SCHEDULED;
   int attempts = 0;
   time_t nextTry = 0;
@@ -58,13 +76,17 @@ struct NasRecording
   int id = 0;
   std::string eventId;
   std::string sourceId; //!< cloud recording this is a copy of (empty = recorded from the archive)
+  std::string showName;
+  std::string channelId;
+  NasMeta meta;
+  bool filed = false; //!< the filer moved it into the movies/series folders: kept for the "saved" mark, not listed
   std::string title;
   std::string plot;
   std::string channelName;
   int channelUid = 0;
   time_t start = 0;
   int duration = 0;  //!< seconds
-  std::string path;  //!< full path/URL of the .ts file
+  std::string path;  //!< full path/URL of the .ts file (the .mkv once the filer remuxed it in place)
 };
 
 //! Mutex-protected store; every mutation is written out through the persist callback (if any).
@@ -90,6 +112,7 @@ public:
   // recordings
   int AddRecording(NasRecording recording); //!< assigns and returns a new id
   bool RemoveRecording(int id, NasRecording* removed = nullptr);
+  bool UpdateRecording(const NasRecording& recording);
   bool GetRecording(int id, NasRecording& recording) const;
   std::vector<NasRecording> Recordings() const;
 
@@ -170,6 +193,43 @@ struct CloudRecordInfo
  */
 std::vector<std::string> NasPickAutoSave(const std::vector<CloudRecordInfo>& records, time_t now, int days,
                                          const std::function<bool(const std::string&)>& handled);
+
+// ---- filing a copy into the library -----------------------------------------------------------------------
+//
+// After a download the add-on writes "<name>.job.json" next to "<name>.ts" (NasBuildJob). The recordings filer on the
+// server picks it up, remuxes the TS into Matroska and files it (see the README, "Filing contract").
+
+static const char NAS_TARGET_MOVIE_KIDS[] = "movie-kids";
+static const char NAS_TARGET_MOVIE_GROWNUPS[] = "movie-grownups";
+static const char NAS_TARGET_SHOW_KIDS[] = "show-kids";
+static const char NAS_TARGET_SHOW_GROWNUPS[] = "show-grownups";
+static const char NAS_TARGET_RECORDINGS[] = "recordings"; //!< stays in the recordings folder (as an .mkv)
+
+//! true for one of the NAS_TARGET_* values
+bool NasIsTarget(const std::string& target);
+//! "movie", "episode" or "recordings"
+std::string NasTargetCategory(const std::string& target);
+bool NasTargetKids(const std::string& target);
+
+//! "The Simpsons, Season 5" -> 5, 0 if there is no season
+int NasParseSeason(const std::string& seriesTitle);
+//! Episode marker at the end of a title: "Gerta Schnirch (2)" -> episode 2, "Gerta (S1E2): Episode 2" -> season 1,
+//! episode 2. A number of four digits is a year, not an episode. Returns false if there is no marker.
+bool NasParseEpisodeMarker(const std::string& title, int& season, int& episode);
+
+/*!
+ * \brief Read the answer of api/epg-event (detail "series").
+ * \param json the whole response
+ * \param fallbackTitle title to look for an episode marker in if the event title has none (a cloud recording
+ *        title carries "(S1E2)")
+ */
+bool NasParseEpgEvent(const std::string& json, const std::string& fallbackTitle, NasMeta& meta);
+
+//! Best guess where a copy of the show belongs; the user may overrule it. NAS_TARGET_RECORDINGS if nothing is known.
+std::string NasGuessTarget(const NasMeta& meta, const std::string& channelId);
+
+//! The contents of the "<name>.job.json" file for \p recording; \p mediaFile is the .ts (or .mkv) next to it.
+std::string NasBuildJob(const NasRecording& recording, const std::string& target, const std::string& mediaFile);
 
 } // namespace sledovanitvcz
 

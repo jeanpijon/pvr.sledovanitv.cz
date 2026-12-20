@@ -2,7 +2,10 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <sstream>
+
+#include <json/json.h>
 
 #include "Hls.h"
 #include "NasStore.h"
@@ -491,11 +494,196 @@ static void TestOldDocument()
   CHECK_EQ(t.eventId, std::string("e1"));
   CHECK(t.recordId.empty());
   CHECK(t.showName.empty());
+  CHECK(t.target.empty());
+  CHECK(!t.meta.valid);
   CHECK_EQ(store.Recordings().size(), static_cast<size_t>(1));
   CHECK(store.Recordings()[0].sourceId.empty());
+  CHECK(!store.Recordings()[0].filed);
+  CHECK(!store.Recordings()[0].meta.valid);
   CHECK(!store.IsHandled("anything"));
   CHECK(store.HasEvent("e0"));
   CHECK(store.AddTimer(MakeTimer("e2")) >= 5); // ids continue after the old ones
+}
+
+
+// ---- filing into the library ---------------------------------------------------------------------------------
+
+static NasMeta ParseFixture(const std::string& name, const std::string& fallbackTitle = std::string())
+{
+  NasMeta meta;
+  CHECK(NasParseEpgEvent(ReadFixture("epg-event-" + name + ".json"), fallbackTitle, meta));
+  return meta;
+}
+
+static void TestEpisodeParsing()
+{
+  CHECK_EQ(NasParseSeason("The Simpsons, Season 5"), 5);
+  CHECK_EQ(NasParseSeason("Gerta Schnirch, Season 12"), 12);
+  CHECK_EQ(NasParseSeason("The Simpsons"), 0);
+  CHECK_EQ(NasParseSeason("Show, Season 5 extras"), 0);
+
+  int season = -1, episode = -1;
+  CHECK(NasParseEpisodeMarker("Gerta Schnirch (2)", season, episode));
+  CHECK_EQ(season, 0);
+  CHECK_EQ(episode, 2);
+  CHECK(NasParseEpisodeMarker("Simpsonovi V (18)", season, episode));
+  CHECK_EQ(episode, 18);
+  CHECK(NasParseEpisodeMarker("Gerta Schnirch (S1E2): Episode 2", season, episode));
+  CHECK_EQ(season, 1);
+  CHECK_EQ(episode, 2);
+  CHECK(!NasParseEpisodeMarker("Tlapkova patrola X", season, episode));
+  CHECK(!NasParseEpisodeMarker("Noc na Karlstejne (1973)", season, episode)); // a year is not an episode
+  CHECK(!NasParseEpisodeMarker("Show (0)", season, episode));
+  CHECK(!NasParseEpisodeMarker("Show (S1)", season, episode));
+  CHECK(!NasParseEpisodeMarker("", season, episode));
+}
+
+static void TestEpgEvent()
+{
+  NasMeta none;
+  CHECK(!NasParseEpgEvent("not json", "", none));
+  CHECK(!NasParseEpgEvent("{\"status\":0,\"error\":\"bad detail\"}", "", none));
+
+  const NasMeta gerta = ParseFixture("gerta");
+  CHECK(gerta.valid);
+  CHECK_EQ(gerta.rule, std::string("series"));
+  CHECK_EQ(gerta.series, std::string("Gerta Schnirch"));
+  CHECK_EQ(gerta.seriesTitle, std::string("Gerta Schnirch, Season 1"));
+  CHECK_EQ(gerta.season, 1);
+  CHECK_EQ(gerta.episode, 2);
+  CHECK_EQ(gerta.genres.size(), static_cast<size_t>(1));
+  CHECK_EQ(gerta.genres[0], std::string("Drama"));
+  CHECK_EQ(gerta.year, 0);
+  CHECK(!gerta.description.empty());
+  CHECK(!gerta.posterUrl.empty());
+
+  const NasMeta simpsons = ParseFixture("simpsons");
+  CHECK_EQ(simpsons.series, std::string("The Simpsons"));
+  CHECK_EQ(simpsons.seriesYear, 1989);
+  CHECK_EQ(simpsons.year, 1994);
+  CHECK_EQ(simpsons.season, 5);
+  CHECK_EQ(simpsons.episode, 18); // from the title, not from the API's "episode" field
+
+  const NasMeta paw = ParseFixture("paw");
+  CHECK_EQ(paw.rule, std::string("tvshow"));
+  CHECK_EQ(paw.series, std::string("Tlapková patrola"));
+  CHECK_EQ(paw.season, 0);
+  CHECK_EQ(paw.episode, 0);
+  CHECK_EQ(paw.year, 0);
+
+  const NasMeta grinch = ParseFixture("grinch");
+  CHECK(grinch.rule.empty());
+  CHECK_EQ(grinch.year, 2000);
+  CHECK(grinch.series.empty());
+  CHECK_EQ(grinch.genres.size(), static_cast<size_t>(4));
+
+  // a cloud recording title can name the episode when the event title does not
+  const NasMeta fromRecording = ParseFixture("paw", "Tlapkova patrola (S3E7): Pups");
+  CHECK_EQ(fromRecording.season, 3);
+  CHECK_EQ(fromRecording.episode, 7);
+}
+
+static void TestGuessTarget()
+{
+  CHECK_EQ(NasGuessTarget(NasMeta(), "ct1"), std::string(NAS_TARGET_RECORDINGS)); // nothing known
+  CHECK_EQ(NasGuessTarget(ParseFixture("gerta"), "ct1"), std::string(NAS_TARGET_SHOW_GROWNUPS));
+  CHECK_EQ(NasGuessTarget(ParseFixture("simpsons"), "primacool"), std::string(NAS_TARGET_SHOW_GROWNUPS)); // a cartoon, but not for kids
+  CHECK_EQ(NasGuessTarget(ParseFixture("paw"), "ctdecko"), std::string(NAS_TARGET_SHOW_KIDS));
+  CHECK_EQ(NasGuessTarget(ParseFixture("grinch"), "novacinema"), std::string(NAS_TARGET_MOVIE_KIDS)); // Family
+  CHECK_EQ(NasGuessTarget(ParseFixture("karlstejn"), "ct1"), std::string(NAS_TARGET_MOVIE_GROWNUPS));
+  CHECK_EQ(NasGuessTarget(ParseFixture("nocategory"), "ctdecko"), std::string(NAS_TARGET_RECORDINGS)); // a break in the programme
+
+  CHECK(NasIsTarget(NAS_TARGET_SHOW_KIDS));
+  CHECK(!NasIsTarget(""));
+  CHECK(!NasIsTarget("series"));
+  CHECK_EQ(NasTargetCategory(NAS_TARGET_MOVIE_KIDS), std::string("movie"));
+  CHECK_EQ(NasTargetCategory(NAS_TARGET_SHOW_GROWNUPS), std::string("episode"));
+  CHECK_EQ(NasTargetCategory(NAS_TARGET_RECORDINGS), std::string("recordings"));
+  CHECK(NasTargetKids(NAS_TARGET_SHOW_KIDS));
+  CHECK(NasTargetKids(NAS_TARGET_MOVIE_KIDS));
+  CHECK(!NasTargetKids(NAS_TARGET_SHOW_GROWNUPS));
+  CHECK(!NasTargetKids(NAS_TARGET_RECORDINGS));
+}
+
+static void TestJobFile()
+{
+  NasRecording rec;
+  rec.eventId = "ct1:2026-10-18-288b";
+  rec.sourceId = "1036579579";
+  rec.title = "Gerta Schnirch (S1E2): Episode 2";
+  rec.showName = "Gerta Schnirch";
+  rec.plot = "short plot";
+  rec.channelId = "ct1";
+  rec.channelName = "\xC4\x8C" "T1";
+  rec.start = 1792347540;
+  rec.duration = 6060;
+  rec.meta = ParseFixture("gerta");
+
+  const std::string text = NasBuildJob(rec, NAS_TARGET_SHOW_GROWNUPS, "Gerta Schnirch - 2026-10-18 20.19 - \xC4\x8C" "T1.ts");
+  Json::Value job;
+  Json::CharReaderBuilder builder;
+  std::string errors;
+  std::unique_ptr<Json::CharReader> reader(builder.newCharReader());
+  CHECK(reader->parse(text.data(), text.data() + text.size(), &job, &errors));
+  CHECK_EQ(job["version"].asInt(), 1);
+  CHECK_EQ(job["file"].asString(), std::string("Gerta Schnirch - 2026-10-18 20.19 - \xC4\x8C" "T1.ts"));
+  CHECK_EQ(job["target"].asString(), std::string("show-grownups"));
+  CHECK_EQ(job["category"].asString(), std::string("episode"));
+  CHECK(!job["kids"].asBool());
+  CHECK_EQ(job["showName"].asString(), std::string("Gerta Schnirch"));
+  CHECK_EQ(job["series"].asString(), std::string("Gerta Schnirch"));
+  CHECK_EQ(job["season"].asInt(), 1);
+  CHECK_EQ(job["episode"].asInt(), 2);
+  CHECK_EQ(job["recordId"].asString(), std::string("1036579579"));
+  CHECK_EQ(job["duration"].asInt(), 6060);
+  CHECK_EQ(job["start"].asInt64(), static_cast<Json::Int64>(1792347540));
+  CHECK_EQ(job["startLocal"].asString().size(), static_cast<size_t>(16)); // "YYYY-MM-DD HH:MM"
+  CHECK_EQ(job["genres"][0].asString(), std::string("Drama"));
+  CHECK_EQ(job["plot"].asString(), rec.meta.description); // the full text from the backend wins over the short one
+
+  // without metadata the job still names the show
+  NasRecording bare;
+  bare.title = "Wetter";
+  const std::string bareText = NasBuildJob(bare, NAS_TARGET_RECORDINGS, "Wetter.ts");
+  CHECK(reader->parse(bareText.data(), bareText.data() + bareText.size(), &job, &errors));
+  CHECK_EQ(job["showName"].asString(), std::string("Wetter"));
+  CHECK_EQ(job["category"].asString(), std::string("recordings"));
+  CHECK_EQ(job["season"].asInt(), 0);
+}
+
+static void TestStoreMeta()
+{
+  NasStore store;
+  NasTimer t = MakeTimer("e1");
+  t.target = NAS_TARGET_SHOW_KIDS;
+  t.meta = ParseFixture("paw");
+  const int id = store.AddTimer(t);
+  NasRecording r;
+  r.title = "Tlapkova patrola";
+  r.meta = ParseFixture("simpsons");
+  r.filed = true;
+  const int rid = store.AddRecording(r);
+
+  NasStore copy;
+  CHECK(copy.Load(store.ToJson()));
+  NasTimer back;
+  CHECK(copy.GetTimer(id, back));
+  CHECK_EQ(back.target, std::string(NAS_TARGET_SHOW_KIDS));
+  CHECK(back.meta.valid);
+  CHECK_EQ(back.meta.series, std::string("Tlapková patrola"));
+  NasRecording rback;
+  CHECK(copy.GetRecording(rid, rback));
+  CHECK(rback.filed);
+  CHECK_EQ(rback.meta.season, 5);
+  CHECK_EQ(rback.meta.episode, 18);
+  CHECK_EQ(rback.meta.genres.size(), static_cast<size_t>(2));
+
+  rback.filed = false;
+  CHECK(copy.UpdateRecording(rback));
+  CHECK(!copy.Recordings()[0].filed);
+  NasRecording missing;
+  missing.id = 999;
+  CHECK(!copy.UpdateRecording(missing));
 }
 
 int main()
@@ -512,6 +700,11 @@ int main()
   TestAutoSave();
   TestStoreCloudSources();
   TestOldDocument();
+  TestEpisodeParsing();
+  TestEpgEvent();
+  TestGuessTarget();
+  TestJobFile();
+  TestStoreMeta();
   std::cout << g_checks << " checks, " << g_failures << " failed" << std::endl;
   return g_failures ? 1 : 0;
 }

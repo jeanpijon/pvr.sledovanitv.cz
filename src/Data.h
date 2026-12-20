@@ -110,6 +110,7 @@ struct Recording
   int iChannelUid;
   bool bIsPinLocked;
   std::string strChannelId;  // sledovanitv.cz channel id
+  std::string strEventId;    // sledovanitv.cz event id of the show
   std::string strRuleId;     // recording rule (e.g. a series) that created it, empty if none
   time_t expiresAt = 0;      // the cloud deletes it after this moment (end of its last day), 0 = unknown
   bool bIsDrm = false;
@@ -218,8 +219,15 @@ protected:
   // "record to the NAS" (see NasRecorder)
   bool NasEnabled() const { return m_nas && m_nas->Enabled(); }
   PVR_ERROR AddNasTimer(const kodi::addon::PVRTimer& timer);
-  //! Queue a copy of a finished cloud recording to the NAS. \return 0 if queued, else the string id saying why not
-  int QueuePersist(const Recording & recording);
+  //! 0 if the cloud recording can be saved to the NAS, else the string id of the reason why not
+  int PersistRefusal(const Recording & recording) const;
+  //! Queue a copy of a finished cloud recording to the NAS. \p target: where to file it (NAS_TARGET_*), empty = guess
+  //! from the metadata when it is downloaded. \return 0 if queued, else the string id saying why not
+  int QueuePersist(const Recording & recording, const std::string & target);
+  bool FetchMeta(const std::string & eventId, const std::string & title, NasMeta & meta);
+  //! Ask the user where a copy belongs; empty if cancelled.
+  std::string ChooseTarget(const std::string & show, const std::string & guess);
+  PVR_ERROR FileNasRecording(int id);
   //! Queue the cloud recordings that are about to expire (setting nasAutoSaveDays)
   void AutoSaveCloud();
   int ChannelUidOf(const std::string & channelId, int fallback) const;

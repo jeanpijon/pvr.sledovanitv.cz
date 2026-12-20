@@ -229,3 +229,43 @@ msgstr "Saved to the NAS"
 msgctxt "#30340"
 msgid "Save cloud recordings to the NAS this many days before they expire (0 = off)"
 msgstr "Save cloud recordings to the NAS this many days before they expire (0 = off)"
+
+msgctxt "#30350"
+msgid "Move into the library..."
+msgstr "Move into the library..."
+
+msgctxt "#30351"
+msgid "File the copy as"
+msgstr "File the copy as"
+
+msgctxt "#30352"
+msgid "Movie (kids)"
+msgstr "Movie (kids)"
+
+msgctxt "#30353"
+msgid "Movie (grownups)"
+msgstr "Movie (grownups)"
+
+msgctxt "#30354"
+msgid "TV show (kids)"
+msgstr "TV show (kids)"
+
+msgctxt "#30355"
+msgid "TV show (grownups)"
+msgstr "TV show (grownups)"
+
+msgctxt "#30356"
+msgid "Recordings only (not in the library)"
+msgstr "Recordings only (not in the library)"
+
+msgctxt "#30357"
+msgid "Handed to the library filer"
+msgstr "Handed to the library filer"
+
+msgctxt "#30358"
+msgid "Only copies on the NAS can be moved"
+msgstr "Only copies on the NAS can be moved"
+
+msgctxt "#30359"
+msgid "Cannot be filed: the file is gone or the job cannot be written"
+msgstr "Cannot be filed: the file is gone or the job cannot be written"

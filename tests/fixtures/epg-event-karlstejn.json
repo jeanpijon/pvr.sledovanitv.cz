@@ -1,0 +1,35 @@
+{
+ "status": 1,
+ "event": {
+  "eventId": "ct1:2026-12-20-5fa2197faa3b7907347fdb9b81831b2f",
+  "title": "Noc na Karlštejně",
+  "startTime": "2026-12-20 21:55",
+  "endTime": "2026-12-20 23:24",
+  "duration": 89,
+  "channel": "ct1",
+  "mdbTitleId": 106080,
+  "description": "Jana Brejchová a Vlastimil Brodský v populárním muzikálu podle stejnojmenné divadelní hry Jaroslava Vrchlického o císaři Karlu IV. a jeho manželce Elišce Pomořanské (1973)",
+  "rule": null,
+  "year": 1973,
+  "score": 3.6,
+  "genres": [
+   {
+    "id": "comedy",
+    "name": "Comedy"
+   },
+   {
+    "id": "historic",
+    "name": "Historic"
+   },
+   {
+    "id": "musical",
+    "name": "Musical"
+   }
+  ],
+  "poster": "http://imageserver.srv.czcloud.i.mtvreg.com/jpg",
+  "backdrop": "http://imageserver.srv.czcloud.i.mtvreg.com/jpg",
+  "availability": "timeshift"
+ },
+ "series": null,
+ "episodes": []
+}

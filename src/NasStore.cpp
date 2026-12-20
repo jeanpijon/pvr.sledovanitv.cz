@@ -29,6 +29,43 @@ namespace
 Json::Int64 ToJsonTime(time_t t) { return static_cast<Json::Int64>(t); }
 time_t FromJsonTime(const Json::Value& v) { return static_cast<time_t>(v.asInt64()); }
 
+Json::Value ToJson(const NasMeta& m)
+{
+  Json::Value v;
+  v["valid"] = m.valid;
+  v["rule"] = m.rule;
+  v["year"] = m.year;
+  v["genres"] = Json::Value(Json::arrayValue);
+  for (const auto& g : m.genres)
+    v["genres"].append(g);
+  v["seriesTitle"] = m.seriesTitle;
+  v["series"] = m.series;
+  v["seriesYear"] = m.seriesYear;
+  v["season"] = m.season;
+  v["episode"] = m.episode;
+  v["description"] = m.description;
+  v["posterUrl"] = m.posterUrl;
+  return v;
+}
+
+NasMeta MetaFromJson(const Json::Value& v)
+{
+  NasMeta m;
+  m.valid = v.get("valid", false).asBool();
+  m.rule = v.get("rule", "").asString();
+  m.year = v.get("year", 0).asInt();
+  for (const auto& g : v["genres"])
+    m.genres.push_back(g.asString());
+  m.seriesTitle = v.get("seriesTitle", "").asString();
+  m.series = v.get("series", "").asString();
+  m.seriesYear = v.get("seriesYear", 0).asInt();
+  m.season = v.get("season", 0).asInt();
+  m.episode = v.get("episode", 0).asInt();
+  m.description = v.get("description", "").asString();
+  m.posterUrl = v.get("posterUrl", "").asString();
+  return m;
+}
+
 Json::Value ToJson(const NasTimer& t)
 {
   Json::Value v;
@@ -46,6 +83,8 @@ Json::Value ToJson(const NasTimer& t)
   v["end"] = ToJsonTime(t.end);
   v["availableTo"] = ToJsonTime(t.availableTo);
   v["padAfter"] = t.padAfter;
+  v["target"] = t.target;
+  v["meta"] = ToJson(t.meta);
   v["state"] = static_cast<int>(t.state);
   v["attempts"] = t.attempts;
   v["nextTry"] = ToJsonTime(t.nextTry);
@@ -70,6 +109,8 @@ NasTimer TimerFromJson(const Json::Value& v)
   t.end = FromJsonTime(v.get("end", 0));
   t.availableTo = FromJsonTime(v.get("availableTo", 0));
   t.padAfter = v.get("padAfter", 0).asInt();
+  t.target = v.get("target", "").asString();
+  t.meta = MetaFromJson(v["meta"]);
   const int state = v.get("state", 0).asInt();
   t.state = state == NasTimer::RECORDING ? NasTimer::RECORDING : state == NasTimer::FAILED ? NasTimer::FAILED : NasTimer::SCHEDULED;
   t.attempts = v.get("attempts", 0).asInt();
@@ -84,6 +125,10 @@ Json::Value ToJson(const NasRecording& r)
   v["id"] = r.id;
   v["eventId"] = r.eventId;
   v["sourceId"] = r.sourceId;
+  v["showName"] = r.showName;
+  v["channelId"] = r.channelId;
+  v["meta"] = ToJson(r.meta);
+  v["filed"] = r.filed;
   v["title"] = r.title;
   v["plot"] = r.plot;
   v["channelName"] = r.channelName;
@@ -100,6 +145,10 @@ NasRecording RecordingFromJson(const Json::Value& v)
   r.id = v.get("id", 0).asInt();
   r.eventId = v.get("eventId", "").asString();
   r.sourceId = v.get("sourceId", "").asString();
+  r.showName = v.get("showName", "").asString();
+  r.channelId = v.get("channelId", "").asString();
+  r.meta = MetaFromJson(v["meta"]);
+  r.filed = v.get("filed", false).asBool();
   r.title = v.get("title", "").asString();
   r.plot = v.get("plot", "").asString();
   r.channelName = v.get("channelName", "").asString();
@@ -281,6 +330,17 @@ bool NasStore::RemoveRecording(int id, NasRecording* removed)
   if (removed)
     *removed = *it;
   m_recordings.erase(it);
+  PersistLocked();
+  return true;
+}
+
+bool NasStore::UpdateRecording(const NasRecording& recording)
+{
+  std::lock_guard<std::mutex> lock(m_mutex);
+  auto it = std::find_if(m_recordings.begin(), m_recordings.end(), [&](const NasRecording& r) { return r.id == recording.id; });
+  if (it == m_recordings.end())
+    return false;
+  *it = recording;
   PersistLocked();
   return true;
 }
@@ -501,6 +561,194 @@ std::vector<std::string> NasPickAutoSave(const std::vector<CloudRecordInfo>& rec
   for (const auto* r : picked)
     ids.push_back(r->id);
   return ids;
+}
+
+// ---- filing a copy into the library -----------------------------------------------------------------------
+
+bool NasIsTarget(const std::string& target)
+{
+  return target == NAS_TARGET_MOVIE_KIDS || target == NAS_TARGET_MOVIE_GROWNUPS || target == NAS_TARGET_SHOW_KIDS ||
+         target == NAS_TARGET_SHOW_GROWNUPS || target == NAS_TARGET_RECORDINGS;
+}
+
+std::string NasTargetCategory(const std::string& target)
+{
+  if (target == NAS_TARGET_MOVIE_KIDS || target == NAS_TARGET_MOVIE_GROWNUPS)
+    return "movie";
+  if (target == NAS_TARGET_SHOW_KIDS || target == NAS_TARGET_SHOW_GROWNUPS)
+    return "episode";
+  return "recordings";
+}
+
+bool NasTargetKids(const std::string& target)
+{
+  return target == NAS_TARGET_MOVIE_KIDS || target == NAS_TARGET_SHOW_KIDS;
+}
+
+int NasParseSeason(const std::string& seriesTitle)
+{
+  static const std::string marker = ", Season ";
+  const size_t at = seriesTitle.rfind(marker);
+  if (at == std::string::npos)
+    return 0;
+  size_t i = at + marker.size();
+  int season = 0;
+  size_t digits = 0;
+  while (i < seriesTitle.size() && std::isdigit(static_cast<unsigned char>(seriesTitle[i])) && digits < 3)
+  {
+    season = season * 10 + (seriesTitle[i] - '0');
+    ++i;
+    ++digits;
+  }
+  return i == seriesTitle.size() && digits > 0 ? season : 0;
+}
+
+bool NasParseEpisodeMarker(const std::string& title, int& season, int& episode)
+{
+  const size_t open = title.rfind(" (");
+  if (open == std::string::npos)
+    return false;
+  size_t i = open + 2;
+  auto number = [&](int& out) {
+    size_t n = 0;
+    out = 0;
+    while (i < title.size() && std::isdigit(static_cast<unsigned char>(title[i])))
+    {
+      if (n < 5)
+        out = out * 10 + (title[i] - '0');
+      ++i;
+      ++n;
+    }
+    return n;
+  };
+
+  int s = 0, e = 0;
+  if (i < title.size() && title[i] == 'S')
+  {
+    ++i;
+    const size_t n = number(s);
+    if (n == 0 || n > 3 || i >= title.size() || title[i] != 'E')
+      return false;
+    ++i;
+    const size_t m = number(e);
+    if (m == 0 || m > 3 || i >= title.size() || title[i] != ')')
+      return false;
+    if (s == 0 || e == 0)
+      return false;
+    season = s;
+    episode = e;
+    return true;
+  }
+  const size_t n = number(e);
+  if (n == 0 || n > 3 || i >= title.size() || title[i] != ')' || e == 0) // four digits are a year
+    return false;
+  season = 0;
+  episode = e;
+  return true;
+}
+
+bool NasParseEpgEvent(const std::string& json, const std::string& fallbackTitle, NasMeta& meta)
+{
+  Json::Value root;
+  Json::CharReaderBuilder builder;
+  std::string errors;
+  std::unique_ptr<Json::CharReader> reader(builder.newCharReader());
+  if (!reader->parse(json.data(), json.data() + json.size(), &root, &errors) || !root.isObject() || !root["event"].isObject())
+    return false;
+
+  auto text = [](const Json::Value& v) { return v.isString() ? v.asString() : std::string(); };
+  auto number = [](const Json::Value& v) { return v.isNumeric() ? v.asInt() : 0; };
+
+  const Json::Value& event = root["event"];
+  NasMeta m;
+  m.valid = true;
+  m.rule = text(event["rule"]);
+  m.year = number(event["year"]);
+  for (const auto& g : event["genres"])
+    if (g.isObject() && g["name"].isString())
+      m.genres.push_back(g["name"].asString());
+  m.seriesTitle = text(event["seriesTitle"]);
+  m.description = text(event["description"]);
+  m.posterUrl = text(event["poster"]);
+  const Json::Value& series = root["series"];
+  if (series.isObject())
+  {
+    m.series = text(series["title"]);
+    m.seriesYear = number(series["year"]);
+  }
+
+  // The episode number is only trusted where the title spells it out. The "episode" fields of the API restart at 1
+  // for every season in the lists it returns, so they would file episodes under wrong numbers.
+  int season = 0, episode = 0;
+  if (!NasParseEpisodeMarker(text(event["title"]), season, episode))
+    NasParseEpisodeMarker(fallbackTitle, season, episode);
+  if (season == 0)
+    season = NasParseSeason(m.seriesTitle);
+  m.season = season;
+  m.episode = episode;
+  meta = std::move(m);
+  return true;
+}
+
+std::string NasGuessTarget(const NasMeta& meta, const std::string& channelId)
+{
+  if (!meta.valid)
+    return NAS_TARGET_RECORDINGS;
+
+  const bool isShow = meta.rule == "series" || meta.rule == "tvshow";
+  if (!isShow && meta.year == 0 && meta.genres.empty())
+    return NAS_TARGET_RECORDINGS; // a talk show, the news, a break in the programme: no catalogue entry
+
+  std::string channel;
+  for (char c : channelId)
+    channel += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  static const char* const kidsChannels[] = {"decko", "disney", "minimax", "nick", "jimjam", "cartoon", "duck", "boomerang", "junior", "kids"};
+  bool kids = false;
+  for (const char* k : kidsChannels)
+    kids = kids || channel.find(k) != std::string::npos;
+  // "Cartoon" alone is no sign: The Simpsons are cartoons
+  for (const auto& g : meta.genres)
+    kids = kids || g == "Family" || g == "Fairytale" || g == "Kids" || g == "Children";
+
+  if (isShow)
+    return kids ? NAS_TARGET_SHOW_KIDS : NAS_TARGET_SHOW_GROWNUPS;
+  return kids ? NAS_TARGET_MOVIE_KIDS : NAS_TARGET_MOVIE_GROWNUPS;
+}
+
+std::string NasBuildJob(const NasRecording& r, const std::string& target, const std::string& mediaFile)
+{
+  Json::Value v;
+  v["version"] = 1;
+  v["file"] = mediaFile;
+  v["target"] = target;
+  v["category"] = NasTargetCategory(target);
+  v["kids"] = NasTargetKids(target);
+  v["title"] = r.title;
+  v["showName"] = r.showName.empty() ? r.title : r.showName;
+  v["plot"] = !r.meta.description.empty() ? r.meta.description : r.plot;
+  v["channelId"] = r.channelId;
+  v["channelName"] = r.channelName;
+  v["start"] = ToJsonTime(r.start);
+  v["startLocal"] = FormatLocal(r.start, "%Y-%m-%d %H:%M");
+  v["duration"] = r.duration;
+  v["eventId"] = r.eventId;
+  v["recordId"] = r.sourceId;
+  v["rule"] = r.meta.rule;
+  v["year"] = r.meta.year;
+  v["genres"] = Json::Value(Json::arrayValue);
+  for (const auto& g : r.meta.genres)
+    v["genres"].append(g);
+  v["series"] = r.meta.series;
+  v["seriesTitle"] = r.meta.seriesTitle;
+  v["seriesYear"] = r.meta.seriesYear;
+  v["season"] = r.meta.season;
+  v["episode"] = r.meta.episode;
+  v["posterUrl"] = r.meta.posterUrl;
+
+  Json::StreamWriterBuilder builder;
+  builder["indentation"] = "  ";
+  builder["emitUTF8"] = true;
+  return Json::writeString(builder, v);
 }
 
 } // namespace sledovanitvcz

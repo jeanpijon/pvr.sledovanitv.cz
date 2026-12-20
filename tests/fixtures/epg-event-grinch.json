@@ -1,0 +1,39 @@
+{
+ "status": 1,
+ "event": {
+  "eventId": "novacinema:20261220809d05a8ffcead983eef570da8bbfc52",
+  "title": "Grinch",
+  "startTime": "2026-12-20 20:00",
+  "endTime": "2026-12-20 22:00",
+  "duration": 120,
+  "channel": "novacinema",
+  "mdbTitleId": 221455,
+  "description": "Na padající sněhové vločce se nachází vesnička Kdosice a její obyvatelé Kdovíci ze všeho nejvíce milují Vánoce. Jedinou výjimkou je Grinch, který žije na vrcholku hory Trumpety se psem Maxem a ze všeho nejvíce Vánoce nenávidí. Není divu. Narodil se sice stejně jako ostatní Kdovíci, tedy na Štědrý den, ale má srdce o dvě čísla menší než normální Kdovíci, navíc je zelený a chlupatý, takže z něj ostatní měli legraci. A když byl zamilovaný do Marty Kdovíjaké a dal jí dárek, dočkal se jen dalšího krutého výsměchu, zejména od budoucího Starostníka, který se o Martu také ucházel. Urazil a proklel Vánoce a utekl z vesnice, od té doby žije sám a škodí Kdovíkům, kde jen může. A právě letos, v roce jubilejní tisící \"kdoslavy\", se mu zachtělo zasadit Kdosicím nejtěžší ránu. Rozhodl se, že Kdovíkům Vánoce ukradne.",
+  "rule": null,
+  "year": 2000,
+  "score": 3.3,
+  "genres": [
+   {
+    "id": "comedy",
+    "name": "Comedy"
+   },
+   {
+    "id": "family",
+    "name": "Family"
+   },
+   {
+    "id": "fantasy",
+    "name": "Fantasy"
+   },
+   {
+    "id": "musical",
+    "name": "Musical"
+   }
+  ],
+  "poster": "http://imageserver.srv.czcloud.i.mtvreg.com/jpg",
+  "backdrop": "http://imageserver.srv.czcloud.i.mtvreg.com/jpg",
+  "availability": "timeshift"
+ },
+ "series": null,
+ "episodes": []
+}

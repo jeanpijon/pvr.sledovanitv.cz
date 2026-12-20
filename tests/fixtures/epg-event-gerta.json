@@ -1,0 +1,86 @@
+{
+ "status": 1,
+ "event": {
+  "eventId": "ct1:2026-10-18-288b9402799f023269e2dd6ab4d6c740",
+  "title": "Gerta Schnirch (2)",
+  "startTime": "2026-10-18 20:20",
+  "endTime": "2026-10-18 21:45",
+  "duration": 85,
+  "channel": "ct1",
+  "rule": "series",
+  "mdbTitleId": 24074391,
+  "description": "Premiéra výpravného dramatu na motivy románu Kateřiny Tučkové o rodinném prokletí temnějším než válka. Dcera nacisty a Češky krutě platí za hříchy, které nespáchala",
+  "genres": [
+   {
+    "id": "drama",
+    "name": "Drama"
+   }
+  ],
+  "poster": "http://imageserver.srv.czcloud.i.mtvreg.com/jpg",
+  "backdrop": "http://imageserver.srv.czcloud.i.mtvreg.com/jpg",
+  "season": 24074382,
+  "seriesTitle": "Gerta Schnirch, Season 1",
+  "availability": "pvr",
+  "recordId": 1036579579
+ },
+ "series": {
+  "id": 24074378,
+  "title": "Gerta Schnirch",
+  "titleType": "series",
+  "description": "Dcera nacisty a Češky krutě platí za hříchy, které sama nespáchala. EPIZODA 1: Gerta vyrůstá v česko-německé rodině. Za okupace se zapojuje do odboje, zatím co její otec a bratr se stávají nacisty.",
+  "year": null,
+  "score": 0.0,
+  "scorePercent": 0,
+  "poster": "http://imageserver.srv.czcloud.i.mtvreg.com/jpg",
+  "backdrop": "http://imageserver.srv.czcloud.i.mtvreg.com/jpg",
+  "channel": "ct1",
+  "genres": [
+   {
+    "id": "drama",
+    "name": "Drama"
+   }
+  ],
+  "rule": 68088076,
+  "ruleActive": 1
+ },
+ "episodes": [
+  {
+   "eventId": "ct1:2026-10-11-d88fefa943d80be84eb3a3641ab4b5d3",
+   "channel": "ct1",
+   "title": "Gerta Schnirch (1)",
+   "description": "Dcera nacisty a Češky krutě platí za hříchy, které sama nespáchala. \nEPIZODA 1: \nGerta vyrůstá v česko-německé rodině. Za okupace se zapojuje do odboje, zatím co její otec a bratr se stávají nacisty.",
+   "poster": "http://imageserver.srv.czcloud.i.mtvreg.com/jpg",
+   "backdrop": "http://imageserver.srv.czcloud.i.mtvreg.com/jpg",
+   "startTime": "2026-10-11 20:15:00",
+   "endTime": "2026-10-11 21:45:00",
+   "duration": 90,
+   "rule": "series",
+   "mdbTitleId": 24074388,
+   "episode": 1,
+   "season": 24074382,
+   "availability": "pvr",
+   "seasonNumber": null,
+   "episodeNumber": null,
+   "recordId": 1036096324
+  },
+  {
+   "eventId": "ct1:2026-10-18-288b9402799f023269e2dd6ab4d6c740",
+   "channel": "ct1",
+   "title": "Gerta Schnirch (2)",
+   "description": "Dcera nacisty a Češky krutě platí za hříchy, které sama nespáchala. \nEPIZODA 2: \nGerta, dcera nacisty a Češky krutě platí za hříchy, na nichž nenese vinu. Je i s půlroční dcerou zařazena do divokého odsunu Němců.",
+   "poster": "http://imageserver.srv.czcloud.i.mtvreg.com/jpg",
+   "backdrop": "http://imageserver.srv.czcloud.i.mtvreg.com/jpg",
+   "startTime": "2026-10-18 20:20:00",
+   "endTime": "2026-10-18 21:45:00",
+   "duration": 85,
+   "rule": "series",
+   "mdbTitleId": 24074391,
+   "episode": 2,
+   "season": 24074382,
+   "availability": "pvr",
+   "seasonNumber": null,
+   "episodeNumber": null,
+   "recordId": 1036579579
+  }
+ ]
+}
