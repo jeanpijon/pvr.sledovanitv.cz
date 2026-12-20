@@ -349,6 +349,155 @@ static void TestNaming()
   CHECK(nfo.find("<studio>Prima</studio>") != std::string::npos);
 }
 
+
+static void TestShowName()
+{
+  // real cloud titles
+  CHECK_EQ(NasShowName("Tlapková patrola / 30.09.2026, 10:30"), std::string("Tlapková patrola"));
+  CHECK_EQ(NasShowName("Gerta Schnirch (S1E2): Episode 2"), std::string("Gerta Schnirch"));
+  CHECK_EQ(NasShowName("Gerta Schnirch (1)"), std::string("Gerta Schnirch"));
+  CHECK_EQ(NasShowName("Šťastné a zběsilé (2001)"), std::string("Šťastné a zběsilé"));
+  // left alone
+  CHECK_EQ(NasShowName("Hlavní zprávy"), std::string("Hlavní zprávy"));
+  CHECK_EQ(NasShowName("Show (Special)"), std::string("Show (Special)"));
+  CHECK_EQ(NasShowName("A / B / C"), std::string("A"));
+  CHECK_EQ(NasShowName(" / odd"), std::string(" / odd")); // never an empty name
+  CHECK_EQ(NasShowName(""), std::string(""));
+}
+
+static CloudRecordInfo Cloud(const std::string& id, time_t start, time_t expires)
+{
+  CloudRecordInfo r;
+  r.id = id;
+  r.start = start;
+  r.expires = expires;
+  r.finished = true;
+  return r;
+}
+
+static void TestAutoSave()
+{
+  const time_t now = 1000000;
+  const time_t day = 86400;
+  auto none = [](const std::string&) { return false; };
+
+  std::vector<CloudRecordInfo> recs = {
+    Cloud("late", 300, now + 2 * day),   // expires in 2 days
+    Cloud("soon", 100, now + day / 2),   // expires in 12 hours
+    Cloud("far", 200, now + 30 * day),   // nowhere near
+    Cloud("gone", 50, now - 10),         // already expired
+  };
+
+  auto ids = NasPickAutoSave(recs, now, 3, none);
+  CHECK_EQ(ids.size(), static_cast<size_t>(2));
+  CHECK_EQ(ids[0], std::string("soon")); // oldest (= earliest expiry) first
+  CHECK_EQ(ids[1], std::string("late"));
+
+  CHECK_EQ(NasPickAutoSave(recs, now, 1, none).size(), static_cast<size_t>(1)); // only "soon"
+  CHECK_EQ(NasPickAutoSave(recs, now, 0, none).size(), static_cast<size_t>(0)); // 0 = off
+  CHECK_EQ(NasPickAutoSave(recs, now, -5, none).size(), static_cast<size_t>(0));
+
+  // the window edge: exactly N days left is not "within N days"
+  std::vector<CloudRecordInfo> edge = {Cloud("e", 1, now + 3 * day)};
+  CHECK_EQ(NasPickAutoSave(edge, now, 3, none).size(), static_cast<size_t>(0));
+  CHECK_EQ(NasPickAutoSave(edge, now, 4, none).size(), static_cast<size_t>(1));
+
+  // skipped: unfinished, DRM, locked, no known expiry, already handled
+  std::vector<CloudRecordInfo> skip = {Cloud("a", 1, now + day), Cloud("b", 2, now + day), Cloud("c", 3, now + day),
+                                       Cloud("d", 4, now + day), Cloud("e", 5, now + day), Cloud("ok", 6, now + day)};
+  skip[0].finished = false;
+  skip[1].drm = true;
+  skip[2].locked = true;
+  skip[3].expires = 0;
+  auto handled = [](const std::string& id) { return id == "e"; };
+  ids = NasPickAutoSave(skip, now, 3, handled);
+  CHECK_EQ(ids.size(), static_cast<size_t>(1));
+  CHECK_EQ(ids[0], std::string("ok"));
+  CHECK(NasPickAutoSave({}, now, 3, none).empty());
+}
+
+static void TestStoreCloudSources()
+{
+  int saves = 0;
+  std::string last;
+  NasStore store([&](const std::string& json) {
+    ++saves;
+    last = json;
+    return true;
+  });
+
+  NasTimer t = MakeTimer("");
+  t.recordId = "1022641790";
+  t.showName = "Tlapková patrola";
+  const int tid = store.AddTimer(t);
+  CHECK(store.HasSource("1022641790"));
+  CHECK(!store.HasSavedCopy("1022641790")); // queued, not saved yet
+  CHECK(!store.HasSource("999"));
+  CHECK(!store.HasSource(""));
+  CHECK(!store.IsHandled("1022641790"));
+
+  store.MarkHandled("1022641790");
+  store.MarkHandled("1022641790"); // idempotent
+  store.MarkHandled("555");
+  store.MarkHandled("");           // ignored
+  CHECK(store.IsHandled("1022641790"));
+  CHECK(!store.IsHandled(""));
+
+  NasRecording r;
+  r.sourceId = "1022641790";
+  r.title = "Tlapková patrola / 30.09.2026, 10:30";
+  r.path = "smb://nas/x.ts";
+  store.AddRecording(r);
+  CHECK(store.RemoveTimer(tid));
+  CHECK(store.HasSource("1022641790"));    // through its recording
+  CHECK(store.HasSavedCopy("1022641790"));
+
+  // round trip keeps recordId/showName/sourceId/handled
+  NasStore copy;
+  CHECK(copy.Load(last));
+  CHECK(copy.IsHandled("555"));
+  CHECK(copy.HasSavedCopy("1022641790"));
+  NasTimer back;
+  NasStore withTimer;
+  const int id2 = withTimer.AddTimer(t);
+  CHECK(NasStore().Load(withTimer.ToJson()));
+  NasStore reloaded;
+  reloaded.Load(withTimer.ToJson());
+  CHECK(reloaded.GetTimer(id2, back));
+  CHECK_EQ(back.recordId, std::string("1022641790"));
+  CHECK_EQ(back.showName, std::string("Tlapková patrola"));
+
+  // handled ids that left the cloud are forgotten, the others stay
+  copy.PruneHandled({"1022641790"});
+  CHECK(copy.IsHandled("1022641790"));
+  CHECK(!copy.IsHandled("555"));
+
+  // deleting the NAS copy keeps the id handled (auto-save must not fetch it again) but frees it for an explicit save
+  NasRecording gone;
+  CHECK(copy.RemoveRecording(copy.Recordings()[0].id, &gone));
+  CHECK(copy.IsHandled("1022641790"));
+  CHECK(!copy.HasSource("1022641790"));
+}
+
+static void TestOldDocument()
+{
+  // a nas.json written by 21.99.0, before recordId/showName/sourceId/handled existed
+  const std::string old = R"({"version":1,"nextId":5,"timers":[{"id":3,"eventId":"e1","title":"T","start":10,"end":20,"state":0}],
+    "recordings":[{"id":4,"eventId":"e0","title":"R","path":"smb://nas/r.ts","duration":300}]})";
+  NasStore store;
+  CHECK(store.Load(old));
+  NasTimer t;
+  CHECK(store.GetTimer(3, t));
+  CHECK_EQ(t.eventId, std::string("e1"));
+  CHECK(t.recordId.empty());
+  CHECK(t.showName.empty());
+  CHECK_EQ(store.Recordings().size(), static_cast<size_t>(1));
+  CHECK(store.Recordings()[0].sourceId.empty());
+  CHECK(!store.IsHandled("anything"));
+  CHECK(store.HasEvent("e0"));
+  CHECK(store.AddTimer(MakeTimer("e2")) >= 5); // ids continue after the old ones
+}
+
 int main()
 {
   TestIsoTime();
@@ -359,6 +508,10 @@ int main()
   TestStore();
   TestSchedule();
   TestNaming();
+  TestShowName();
+  TestAutoSave();
+  TestStoreCloudSources();
+  TestOldDocument();
   std::cout << g_checks << " checks, " << g_failures << " failed" << std::endl;
   return g_failures ? 1 : 0;
 }

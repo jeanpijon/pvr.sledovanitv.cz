@@ -8,6 +8,7 @@
 #include "NasStore.h"
 
 #include <algorithm>
+#include <cctype>
 #include <memory>
 #include <sstream>
 
@@ -33,6 +34,8 @@ Json::Value ToJson(const NasTimer& t)
   Json::Value v;
   v["id"] = t.id;
   v["eventId"] = t.eventId;
+  v["recordId"] = t.recordId;
+  v["showName"] = t.showName;
   v["channelId"] = t.channelId;
   v["channelName"] = t.channelName;
   v["channelUid"] = t.channelUid;
@@ -55,6 +58,8 @@ NasTimer TimerFromJson(const Json::Value& v)
   NasTimer t;
   t.id = v.get("id", 0).asInt();
   t.eventId = v.get("eventId", "").asString();
+  t.recordId = v.get("recordId", "").asString();
+  t.showName = v.get("showName", "").asString();
   t.channelId = v.get("channelId", "").asString();
   t.channelName = v.get("channelName", "").asString();
   t.channelUid = v.get("channelUid", 0).asInt();
@@ -78,6 +83,7 @@ Json::Value ToJson(const NasRecording& r)
   Json::Value v;
   v["id"] = r.id;
   v["eventId"] = r.eventId;
+  v["sourceId"] = r.sourceId;
   v["title"] = r.title;
   v["plot"] = r.plot;
   v["channelName"] = r.channelName;
@@ -93,6 +99,7 @@ NasRecording RecordingFromJson(const Json::Value& v)
   NasRecording r;
   r.id = v.get("id", 0).asInt();
   r.eventId = v.get("eventId", "").asString();
+  r.sourceId = v.get("sourceId", "").asString();
   r.title = v.get("title", "").asString();
   r.plot = v.get("plot", "").asString();
   r.channelName = v.get("channelName", "").asString();
@@ -150,6 +157,9 @@ std::string NasStore::ToJsonLocked() const
   root["recordings"] = Json::Value(Json::arrayValue);
   for (const auto& r : m_recordings)
     root["recordings"].append(sledovanitvcz::ToJson(r));
+  root["handled"] = Json::Value(Json::arrayValue);
+  for (const auto& id : m_handled)
+    root["handled"].append(id);
 
   Json::StreamWriterBuilder builder;
   builder["indentation"] = "  ";
@@ -180,6 +190,7 @@ bool NasStore::Load(const std::string& json)
 
   std::vector<NasTimer> timers;
   std::vector<NasRecording> recordings;
+  std::set<std::string> handled;
   int maxId = 0;
   for (const auto& v : root["timers"])
   {
@@ -192,9 +203,13 @@ bool NasStore::Load(const std::string& json)
     maxId = std::max(maxId, recordings.back().id);
   }
 
+  for (const auto& v : root["handled"])
+    handled.insert(v.asString());
+
   std::lock_guard<std::mutex> lock(m_mutex);
   m_timers = std::move(timers);
   m_recordings = std::move(recordings);
+  m_handled = std::move(handled);
   m_nextId = std::max(root.get("nextId", 1).asInt(), maxId + 1);
   return true;
 }
@@ -295,6 +310,56 @@ bool NasStore::HasEvent(const std::string& eventId) const
          std::any_of(m_recordings.begin(), m_recordings.end(), [&](const NasRecording& r) { return r.eventId == eventId; });
 }
 
+bool NasStore::HasSource(const std::string& recordId) const
+{
+  if (recordId.empty())
+    return false;
+  std::lock_guard<std::mutex> lock(m_mutex);
+  return std::any_of(m_timers.begin(), m_timers.end(), [&](const NasTimer& t) { return t.recordId == recordId; }) ||
+         std::any_of(m_recordings.begin(), m_recordings.end(), [&](const NasRecording& r) { return r.sourceId == recordId; });
+}
+
+bool NasStore::HasSavedCopy(const std::string& recordId) const
+{
+  if (recordId.empty())
+    return false;
+  std::lock_guard<std::mutex> lock(m_mutex);
+  return std::any_of(m_recordings.begin(), m_recordings.end(), [&](const NasRecording& r) { return r.sourceId == recordId; });
+}
+
+bool NasStore::IsHandled(const std::string& recordId) const
+{
+  std::lock_guard<std::mutex> lock(m_mutex);
+  return m_handled.count(recordId) > 0;
+}
+
+void NasStore::MarkHandled(const std::string& recordId)
+{
+  if (recordId.empty())
+    return;
+  std::lock_guard<std::mutex> lock(m_mutex);
+  if (m_handled.insert(recordId).second)
+    PersistLocked();
+}
+
+void NasStore::PruneHandled(const std::set<std::string>& existingCloudIds)
+{
+  std::lock_guard<std::mutex> lock(m_mutex);
+  bool changed = false;
+  for (auto it = m_handled.begin(); it != m_handled.end();)
+  {
+    if (existingCloudIds.count(*it) == 0)
+    {
+      it = m_handled.erase(it);
+      changed = true;
+    }
+    else
+      ++it;
+  }
+  if (changed)
+    PersistLocked();
+}
+
 // ---- scheduling ---------------------------------------------------------------------------------------------
 
 time_t NasReadyAt(const NasTimer& timer)
@@ -378,6 +443,64 @@ std::string NasBuildNfo(const NasRecording& r)
      << "  <runtime>" << (r.duration + 30) / 60 << "</runtime>\n"
      << "</episodedetails>\n";
   return os.str();
+}
+
+std::string NasShowName(const std::string& title)
+{
+  std::string name = title;
+  const size_t slash = name.find(" / ");
+  if (slash != std::string::npos)
+    name.erase(slash);
+
+  // " (1)", " (2001)" or " (S1E2): Episode 2" after the show name is an episode/part marker, not part of the name
+  const size_t open = name.rfind(" (");
+  if (open != std::string::npos)
+  {
+    auto digits = [&name](size_t& i) {
+      size_t n = 0;
+      while (i < name.size() && std::isdigit(static_cast<unsigned char>(name[i])))
+        ++i, ++n;
+      return n;
+    };
+    size_t i = open + 2;
+    if (i < name.size() && name[i] == 'S')
+      ++i;
+    bool marker = digits(i) > 0;
+    if (marker && i < name.size() && name[i] == 'E')
+    {
+      ++i;
+      marker = digits(i) > 0;
+    }
+    if (marker && i < name.size() && name[i] == ')')
+      name.erase(open);
+  }
+  while (!name.empty() && name.back() == ' ')
+    name.pop_back();
+  return name.empty() ? title : name;
+}
+
+std::vector<std::string> NasPickAutoSave(const std::vector<CloudRecordInfo>& records, time_t now, int days,
+                                         const std::function<bool(const std::string&)>& handled)
+{
+  std::vector<const CloudRecordInfo*> picked;
+  if (days > 0)
+  {
+    for (const auto& r : records)
+    {
+      if (!r.finished || r.drm || r.locked || r.expires == 0)
+        continue;
+      if (r.expires <= now || r.expires - now >= static_cast<time_t>(days) * 86400)
+        continue; // already gone, or not yet near its end
+      if (handled && handled(r.id))
+        continue;
+      picked.push_back(&r);
+    }
+  }
+  std::sort(picked.begin(), picked.end(), [](const CloudRecordInfo* a, const CloudRecordInfo* b) { return a->start < b->start; });
+  std::vector<std::string> ids;
+  for (const auto* r : picked)
+    ids.push_back(r->id);
+  return ids;
 }
 
 } // namespace sledovanitvcz

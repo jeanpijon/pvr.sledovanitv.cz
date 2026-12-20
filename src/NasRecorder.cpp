@@ -336,9 +336,15 @@ std::string NasRecorder::UniquePath(const std::string& dir, const std::string& b
 
 bool NasRecorder::Download(const NasTimer& timer, NasRecording& recording, std::string& error, bool& permanent)
 {
-  EventInfo info;
-  if (!m_hooks.eventInfo || !m_hooks.eventInfo(timer.eventId, info, error))
+  SourceInfo info;
+  if (!m_hooks.source || !m_hooks.source(timer, info, error))
     return false;
+  if (info.drm)
+  {
+    error = "the stream is DRM-protected, it cannot be saved";
+    permanent = true;
+    return false;
+  }
 
   std::string text;
   if (!FetchText(info.url, text, error))
@@ -378,12 +384,16 @@ bool NasRecorder::Download(const NasTimer& timer, NasRecording& recording, std::
     return false;
   }
 
-  // the archive runs on after the show (channel post-roll): cut it a little after the real end
+  // An archive event runs on after the show (channel post-roll): cut it a little after the real end. A cloud
+  // recording is kept whole, it already has the margins the user's recording rule asked for.
+  const bool cloudCopy = !timer.recordId.empty();
   const time_t until = std::max(timer.end, info.actualEnd) + m_config.endMargin;
-  const size_t count = hls::SegmentsUntil(playlist, until);
+  const size_t count = cloudCopy ? playlist.segments.size() : hls::SegmentsUntil(playlist, until);
 
+  // folder and file name come from the show ("Tlapkova patrola"), not from a cloud title that carries the air date
+  const std::string& name = timer.showName.empty() ? timer.title : timer.showName;
   const std::string root = WithSeparator(m_config.nasPath);
-  const std::string dir = root + NasSafeName(timer.title) + "/";
+  const std::string dir = root + NasSafeName(name) + "/";
   if (!EnsureDirectory(root) || !EnsureDirectory(dir))
   {
     error = "cannot create the folder " + dir;
@@ -395,7 +405,7 @@ bool NasRecorder::Download(const NasTimer& timer, NasRecording& recording, std::
       WriteAll(marker, "");
   }
 
-  const std::string path = UniquePath(dir, NasFileBaseName(timer.title, timer.start, timer.channelName), ".ts");
+  const std::string path = UniquePath(dir, NasFileBaseName(name, timer.start, timer.channelName), ".ts");
   const std::string part = path + ".part";
 
   kodi::vfs::CFile out;
@@ -450,6 +460,7 @@ bool NasRecorder::Download(const NasTimer& timer, NasRecording& recording, std::
   }
 
   recording.eventId = timer.eventId;
+  recording.sourceId = timer.recordId;
   recording.title = timer.title;
   recording.plot = timer.plot;
   recording.channelName = timer.channelName;

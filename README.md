@@ -9,26 +9,31 @@ unofficial [sledovanitv.cz](https://sledovanitv.cz) PVR client addon for [Kodi](
 ## NAS recordings (this fork)
 
 Fork of [palinek/pvr.sledovanitv.cz](https://github.com/palinek/pvr.sledovanitv.cz) (branch `Omega`, Kodi 21) that can
-save a show to a folder on a NAS instead of the sledovanitv.cz cloud. The cloud recording stays available.
+keep recordings on a NAS. The SledovaniTV cloud stays the normal mode; the cloud deletes recordings after 3 months, so a
+recording can be **saved to the NAS** before that, or a show can be recorded to the NAS directly.
 
 - Set **NAS recordings → Folder** in the add-on's settings (any path Kodi can write to, e.g. `smb://nas/share/recordings/`).
-  Empty = feature off, the add-on behaves like upstream.
-- With the folder set, the Guide's **Record** creates a *Record to the NAS* timer (a second timer type next to the three
-  cloud ones; *Add timer* in the info dialog lets you pick the cloud type). **"Record" saves to the NAS by default** can be
-  switched off to make the cloud the default instead.
-- Nothing is captured live. Once the show is over (scheduled end + the channel's post-roll + 2 min) the add-on downloads it
-  from the sledovanitv.cz replay archive (HLS, plain MPEG-TS segments) into
-  `<folder>/<Title>/<Title> - <date> <time> - <channel>.ts` (+ `.nfo`), trimmed to the real end of the show. Failed
-  downloads are retried until the archive drops the show (`availableTo`, 7 or 30 days depending on the channel).
-- Finished recordings are listed in Kodi's *Recordings* under *NAS*; deleting one deletes the files.
-- DRM channels (fMP4/Widevine) and PIN-locked channels cannot be saved.
+  Empty = everything below is off and the add-on behaves like upstream.
+- **Save a cloud recording to the NAS.** In *Recordings*, the context menu of a cloud recording has *Save to NAS* and
+  *Save all recordings of this show to NAS* (same recording rule, e.g. a series). The copy is downloaded from the cloud
+  (plain MPEG-TS HLS, whole recording) into `<folder>/<Show>/<Show> - <date> <time> - <channel>.ts` (+ `.nfo`) and listed
+  under *Recordings → NAS*; the cloud entry's plot starts with "[Saved to the NAS]". Optional setting **Save cloud recordings
+  to the NAS this many days before they expire** (0 = off, the default) does it automatically; a recording you delete from the
+  NAS is not fetched again by it.
+- **Record to the NAS directly.** *Add timer* in a programme's info dialog offers *Record to the NAS* next to the cloud
+  timer types. Nothing is captured live: once the show is over (scheduled end + the channel's post-roll + 2 min) the add-on
+  downloads it from the replay archive, trimmed to the real end of the show, and retries until the archive drops it
+  (`availableTo`, 7 or 30 days depending on the channel). The setting *"Record" saves to the NAS instead of the cloud*
+  (off by default) makes the Guide's plain *Record* do this.
+- Quality is the highest variant not above the *Quality* setting (variants are only offered when the instance logs in with
+  `h265`/`adaptive`).
+- DRM channels (fMP4/Widevine) and PIN-locked channels cannot be saved. One-time recordings only (no series rules of its
+  own; cloud series rules keep working in the cloud).
 - State lives in `special://masterprofile/addon_data/pvr.sledovanitv.cz/nas.json`, shared by all Kodi profiles.
-- One-time recordings only (no series rules). Quality is the highest variant not above the *Quality* setting
-  (variants are only offered when the instance logs in with `h265`/`adaptive`).
 
-Code: `src/NasRecorder.*` (worker thread, download), `src/NasStore.*` (state, scheduling, naming, no Kodi API),
-`src/Hls.*` (playlist parsing, no Kodi API); the hooks into the PVR API are in `src/Data.cpp`.
-Version `21.99.0` so the official repository never replaces it.
+Code: `src/NasRecorder.*` (worker thread, download), `src/NasStore.*` (state, scheduling, naming, show names, auto-save
+selection; no Kodi API), `src/Hls.*` (playlist parsing; no Kodi API); the hooks into the PVR API are in `src/Data.cpp`.
+Version `21.99.x` so the official repository never replaces it.
 
 Build and test need only Docker:
 

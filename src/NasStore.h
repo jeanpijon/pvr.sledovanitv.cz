@@ -17,6 +17,7 @@
 #include <ctime>
 #include <functional>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -34,6 +35,8 @@ struct NasTimer
 
   int id = 0;
   std::string eventId; //!< sledovanitv.cz event id, the key for the archive
+  std::string recordId; //!< set: copy this finished cloud recording ("persist") instead of recording an archive event
+  std::string showName; //!< folder and file name of the show, empty = title
   std::string channelId;
   std::string channelName;
   int channelUid = 0;   //!< Kodi's channel unique id (valid for the current channel list only)
@@ -54,6 +57,7 @@ struct NasRecording
 {
   int id = 0;
   std::string eventId;
+  std::string sourceId; //!< cloud recording this is a copy of (empty = recorded from the archive)
   std::string title;
   std::string plot;
   std::string channelName;
@@ -92,6 +96,17 @@ public:
   //! true if there is a timer or a finished recording for the event
   bool HasEvent(const std::string& eventId) const;
 
+  // cloud recordings that are (being) copied to the NAS
+  //! true if a copy of the cloud recording is queued, running or done
+  bool HasSource(const std::string& recordId) const;
+  //! true if a finished copy of the cloud recording exists
+  bool HasSavedCopy(const std::string& recordId) const;
+  //! "Handled" cloud ids were queued once; automatic saving skips them even if the copy was deleted since
+  bool IsHandled(const std::string& recordId) const;
+  void MarkHandled(const std::string& recordId);
+  //! Forget handled ids that no longer exist in the cloud.
+  void PruneHandled(const std::set<std::string>& existingCloudIds);
+
 private:
   std::string ToJsonLocked() const;
   void PersistLocked();
@@ -99,6 +114,7 @@ private:
   mutable std::mutex m_mutex;
   PersistFn m_persist;
   int m_nextId = 1;
+  std::set<std::string> m_handled;
   std::vector<NasTimer> m_timers;
   std::vector<NasRecording> m_recordings;
 };
@@ -130,6 +146,30 @@ std::string NasSafeName(const std::string& title, size_t maxBytes = 100);
 std::string NasFileBaseName(const std::string& title, time_t start, const std::string& channelName);
 //! Kodi-style <episodedetails> sidecar for the recording.
 std::string NasBuildNfo(const NasRecording& recording);
+//! Show name of a cloud recording title: "Tlapkova patrola / 30.09.2026, 10:30" -> "Tlapkova patrola",
+//! "Gerta Schnirch (S1E2): Episode 2" -> "Gerta Schnirch". Titles without such a suffix are returned as they are.
+std::string NasShowName(const std::string& title);
+
+// ---- saving cloud recordings -------------------------------------------------------------------------------
+
+struct CloudRecordInfo
+{
+  std::string id;
+  time_t start = 0;
+  time_t expires = 0; //!< the cloud deletes its copy after this moment, 0 = unknown
+  bool finished = false;
+  bool drm = false;
+  bool locked = false; //!< channel is PIN-locked or not in the subscription
+};
+
+/*!
+ * \brief Cloud recordings that automatic saving should queue now.
+ *
+ * Finished, not DRM, not locked, not \p handled, not expired yet, and expiring within \p days days. Oldest first,
+ * which is also the order in which they expire. \p days <= 0 selects nothing.
+ */
+std::vector<std::string> NasPickAutoSave(const std::vector<CloudRecordInfo>& records, time_t now, int days,
+                                         const std::function<bool(const std::string&)>& handled);
 
 } // namespace sledovanitvcz
 

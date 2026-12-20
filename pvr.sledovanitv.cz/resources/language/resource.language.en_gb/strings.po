@@ -125,8 +125,8 @@ msgid "Folder for recordings on the NAS (empty = off)"
 msgstr "Folder for recordings on the NAS (empty = off)"
 
 msgctxt "#30302"
-msgid "\"Record\" saves to the NAS by default"
-msgstr "\"Record\" saves to the NAS by default"
+msgid "\"Record\" saves to the NAS instead of the cloud"
+msgstr "\"Record\" saves to the NAS instead of the cloud"
 
 msgctxt "#30303"
 msgid "Quality of NAS recordings"
@@ -187,3 +187,45 @@ msgstr "PIN-locked channel, it cannot be saved to the NAS"
 msgctxt "#30325"
 msgid "NAS"
 msgstr "NAS"
+
+#Saving cloud recordings to the NAS
+
+msgctxt "#30330"
+msgid "Save to NAS"
+msgstr "Save to NAS"
+
+msgctxt "#30331"
+msgid "Save all recordings of this show to NAS"
+msgstr "Save all recordings of this show to NAS"
+
+msgctxt "#30332"
+msgid "Saving to the NAS"
+msgstr "Saving to the NAS"
+
+msgctxt "#30333"
+msgid "recordings queued for the NAS"
+msgstr "recordings queued for the NAS"
+
+msgctxt "#30334"
+msgid "Already saved or queued for the NAS"
+msgstr "Already saved or queued for the NAS"
+
+msgctxt "#30335"
+msgid "DRM-protected or locked channel, it cannot be saved"
+msgstr "DRM-protected or locked channel, it cannot be saved"
+
+msgctxt "#30336"
+msgid "This is already a NAS recording"
+msgstr "This is already a NAS recording"
+
+msgctxt "#30337"
+msgid "Nothing new to save"
+msgstr "Nothing new to save"
+
+msgctxt "#30338"
+msgid "Saved to the NAS"
+msgstr "Saved to the NAS"
+
+msgctxt "#30340"
+msgid "Save cloud recordings to the NAS this many days before they expire (0 = off)"
+msgstr "Save cloud recordings to the NAS this many days before they expire (0 = off)"

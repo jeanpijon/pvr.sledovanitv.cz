@@ -68,6 +68,18 @@ static constexpr int STR_NAS_DRM = 30322;
 static constexpr int STR_NAS_NOT_IN_ARCHIVE = 30323;
 static constexpr int STR_NAS_LOCKED = 30324;
 static constexpr int STR_NAS_DIRECTORY = 30325;
+static constexpr int STR_MENU_SAVE_ONE = 30330;
+static constexpr int STR_MENU_SAVE_ALL = 30331;
+static constexpr int STR_SAVING = 30332;
+static constexpr int STR_QUEUED = 30333;
+static constexpr int STR_ALREADY_QUEUED = 30334;
+static constexpr int STR_CANNOT_SAVE = 30335;
+static constexpr int STR_IS_NAS = 30336;
+static constexpr int STR_NOTHING_NEW = 30337;
+static constexpr int STR_SAVED_MARK = 30338;
+// ids of the recording menu hooks
+static constexpr unsigned MENUHOOK_SAVE_ONE = 1;
+static constexpr unsigned MENUHOOK_SAVE_ALL = 2;
 
 static unsigned DiffBetweenUtcAndLocalTime(const time_t * when = nullptr, int * isdst = nullptr)
 {
@@ -146,19 +158,32 @@ Data::Data(const kodi::addon::IInstanceInfo& instance)
   kodi::Log(ADDON_LOG_DEBUG, "loadingsRefresh: %d, keepAliveDelay: %d, epgCheckDelay: %d, useHa265: %d, useAdaptive: %d, showLockedChannels: %d, showLockedOnlyPin: %d"
       , m_loadingsRefresh, m_keepAliveDelay, m_epgCheckDelay, m_useH265, m_useAdaptive, m_showLockedChannels, m_showLockedOnlyPin);
 
-  m_thread = std::thread{[this] { Process(); }};
-
   NasRecorder::Config nas;
   nas.nasPath = GetInstanceSettingString("nasPath");
   // the master profile's folder: shared by all Kodi profiles, which therefore all see the same timers/recordings
   nas.storePath = kodi::vfs::TranslateSpecialProtocol("special://masterprofile/addon_data/pvr.sledovanitv.cz/nas.json");
   nas.userAgent = m_manager.userAgent();
   nas.maxRate = static_cast<long>(GetInstanceSettingInt("nasQuality", 0)) * 1000; // setting is in kbit/s
-  m_nasDefault = GetInstanceSettingBoolean("nasDefault", true);
+  m_nasDefault = GetInstanceSettingBoolean("nasDefault", false);
+  m_nasAutoSaveDays = GetInstanceSettingInt("nasAutoSaveDays", 0);
   NasRecorder::Hooks hooks;
-  hooks.eventInfo = [this](const std::string & eventId, NasRecorder::EventInfo & info, std::string & error) {
+  hooks.source = [this](const NasTimer & timer, NasRecorder::SourceInfo & info, std::string & error) {
+    if (!timer.recordId.empty())
+    {
+      // a finished cloud recording
+      std::string channel;
+      bool isDrm = false;
+      info.url = m_manager.getRecordingUrl(timer.recordId, channel, isDrm);
+      info.drm = isDrm;
+      if (info.url.empty())
+      {
+        error = "the cloud recording is not available";
+        return false;
+      }
+      return true;
+    }
     ApiManager::EventTimeShift ts;
-    if (!m_manager.getEventTimeShift(eventId, ts, error))
+    if (!m_manager.getEventTimeShift(timer.eventId, ts, error))
       return false;
     info.url = ts.url;
     info.actualEnd = ts.actualEndTime.empty() ? 0 : ParseDateTime(ts.actualEndTime);
@@ -169,6 +194,15 @@ Data::Data(const kodi::addon::IInstanceInfo& instance)
     TriggerRecordingUpdate();
   };
   m_nas.reset(new NasRecorder{std::move(nas), std::move(hooks)});
+  if (NasEnabled())
+  {
+    // context menu of a recording; Kodi requires hooks to be added in the constructor
+    AddMenuHook(kodi::addon::PVRMenuhook(MENUHOOK_SAVE_ONE, STR_MENU_SAVE_ONE, PVR_MENUHOOK_RECORDING));
+    AddMenuHook(kodi::addon::PVRMenuhook(MENUHOOK_SAVE_ALL, STR_MENU_SAVE_ALL, PVR_MENUHOOK_RECORDING));
+  }
+
+  // last: the job thread uses m_nas
+  m_thread = std::thread{[this] { Process(); }};
 }
 
 template<typename Job>
@@ -655,10 +689,12 @@ bool Data::LoadRecordings()
   available_duration = root["summary"].get("availableDuration", 0).asInt() / 60 * 1024; //report minutes as MB
   recorded_duration = root["summary"].get("recordedDuration", 0).asInt() / 60 * 1024;
 
+  std::set<std::string> cloud_ids;
   Json::Value records = root["records"];
   for (unsigned int i = 0; i < records.size(); i++)
   {
     Json::Value record = records[i];
+    cloud_ids.insert(std::to_string(record.get("id", 0).asInt()));
     const std::string title = record.get("title", "").asString();
     const std::string locked = record.get("channelLocked", "none").asString();
     std::string directory;
@@ -696,7 +732,13 @@ bool Data::LoadRecordings()
       iptvrecording.startTime = startTime;
       iptvrecording.strPlotOutline = record.get("event", "").get("description", "").asString();
       iptvrecording.duration = duration;
-      iptvrecording.bRadio = channel_i->bIsRadio;
+      iptvrecording.bRadio = channel_i != channels->cend() && channel_i->bIsRadio;
+      iptvrecording.strChannelId = str_ch_id;
+      iptvrecording.strRuleId = record["ruleId"].isNumeric() ? std::to_string(record["ruleId"].asInt64()) : std::string();
+      const std::string expires = record.get("expires", "").asString();
+      iptvrecording.expiresAt = expires.empty() ? 0 : ParseDateTime(expires + " 23:59");
+      iptvrecording.bIsDrm = record.get("drm", 0).asInt() != 0;
+      iptvrecording.bIsLocked = locked != "none";
       iptvrecording.iLifeTime = (ParseDateTime(record.get("expires", "").asString() + "00:00") - now) / 86400;
       iptvrecording.strDirectory = std::move(directory);
       iptvrecording.bIsPinLocked = locked == "pin";
@@ -773,7 +815,144 @@ bool Data::LoadRecordings()
     m_recordingRecordedDuration = recorded_duration;
   }
 
+  if (NasEnabled())
+  {
+    m_nas->Store().PruneHandled(cloud_ids);
+    AutoSaveCloud();
+  }
+
   return true;
+}
+
+int Data::QueuePersist(const Recording & recording)
+{
+  if (recording.bIsDrm || recording.bIsLocked)
+    return STR_CANNOT_SAVE;
+  if (m_nas->Store().HasSource(recording.strRecordId))
+    return STR_ALREADY_QUEUED;
+
+  NasTimer job;
+  job.recordId = recording.strRecordId;
+  job.showName = NasShowName(recording.strTitle);
+  job.title = recording.strTitle;
+  job.plot = recording.strPlotOutline;
+  job.channelId = recording.strChannelId;
+  job.channelName = recording.strChannelName;
+  job.channelUid = recording.iChannelUid;
+  job.start = recording.startTime;
+  job.end = recording.startTime + recording.duration;
+  job.availableTo = recording.expiresAt; // the cloud copy is gone after that, no point in retrying
+  job.padAfter = 0;
+  m_nas->Store().AddTimer(std::move(job));
+  m_nas->Store().MarkHandled(recording.strRecordId);
+  kodi::Log(ADDON_LOG_INFO, "NAS: queued cloud recording %s '%s'", recording.strRecordId.c_str(), recording.strTitle.c_str());
+  return 0;
+}
+
+void Data::AutoSaveCloud()
+{
+  if (!NasEnabled() || m_nasAutoSaveDays <= 0)
+    return;
+
+  decltype (m_recordings) recordings;
+  {
+    std::lock_guard<std::mutex> critical(m_mutex);
+    recordings = m_recordings; // finished cloud recordings only (the unfinished ones are timers)
+  }
+  std::vector<CloudRecordInfo> infos;
+  for (const auto & rec : *recordings)
+  {
+    CloudRecordInfo info;
+    info.id = rec.strRecordId;
+    info.start = rec.startTime;
+    info.expires = rec.expiresAt;
+    info.finished = true;
+    info.drm = rec.bIsDrm;
+    info.locked = rec.bIsLocked;
+    infos.push_back(std::move(info));
+  }
+  const auto ids = NasPickAutoSave(infos, time(nullptr), m_nasAutoSaveDays, [this](const std::string & id) {
+    return m_nas->Store().IsHandled(id) || m_nas->Store().HasSource(id);
+  });
+
+  int queued = 0;
+  for (const auto & id : ids)
+  {
+    const auto rec_i = std::find_if(recordings->cbegin(), recordings->cend(), [&id] (const Recording & r) { return r.strRecordId == id; });
+    if (rec_i != recordings->cend() && QueuePersist(*rec_i) == 0)
+      ++queued;
+  }
+  if (queued > 0)
+  {
+    kodi::Log(ADDON_LOG_INFO, "NAS: auto-save queued %d cloud recordings that expire within %d days", queued, m_nasAutoSaveDays);
+    kodi::QueueNotification(QUEUE_INFO, kodi::addon::GetLocalizedString(STR_NAS_DIRECTORY)
+        , std::to_string(queued) + " " + kodi::addon::GetLocalizedString(STR_QUEUED));
+    m_nas->Wake();
+    TriggerTimerUpdate();
+  }
+}
+
+PVR_ERROR Data::CallRecordingMenuHook(const kodi::addon::PVRMenuhook& menuhook, const kodi::addon::PVRRecording& item)
+{
+  if (!NasEnabled())
+    return PVR_ERROR_NO_ERROR;
+
+  const std::string recordingId = item.GetRecordingId();
+  if (recordingId.compare(0, sizeof(NAS_RECORDING_PREFIX) - 1, NAS_RECORDING_PREFIX) == 0)
+  {
+    kodi::QueueNotification(QUEUE_INFO, item.GetTitle(), kodi::addon::GetLocalizedString(STR_IS_NAS));
+    return PVR_ERROR_NO_ERROR;
+  }
+
+  decltype (m_recordings) recordings;
+  {
+    std::lock_guard<std::mutex> critical(m_mutex);
+    recordings = m_recordings;
+  }
+  const auto rec_i = std::find_if(recordings->cbegin(), recordings->cend(), [&recordingId] (const Recording & r) { return r.strRecordId == recordingId; });
+  if (rec_i == recordings->cend())
+    return PVR_ERROR_INVALID_PARAMETERS;
+  const Recording & chosen = *rec_i;
+
+  int queued = 0;
+  if (menuhook.GetHookId() == MENUHOOK_SAVE_ALL)
+  {
+    // the same show: the same recording rule, else the same show name (oldest first = earliest to expire)
+    std::vector<const Recording *> same;
+    for (const auto & rec : *recordings)
+    {
+      const bool sameShow = !chosen.strRuleId.empty() ? rec.strRuleId == chosen.strRuleId
+        : rec.strRuleId.empty() && NasShowName(rec.strTitle) == NasShowName(chosen.strTitle);
+      if (sameShow)
+        same.push_back(&rec);
+    }
+    std::sort(same.begin(), same.end(), [] (const Recording * a, const Recording * b) { return a->startTime < b->startTime; });
+    for (const Recording * rec : same)
+      if (QueuePersist(*rec) == 0)
+        ++queued;
+    const std::string show = NasShowName(chosen.strTitle);
+    if (queued > 0)
+      kodi::QueueNotification(QUEUE_INFO, show, std::to_string(queued) + " " + kodi::addon::GetLocalizedString(STR_QUEUED));
+    else
+      kodi::QueueNotification(QUEUE_INFO, show, kodi::addon::GetLocalizedString(STR_NOTHING_NEW));
+  }
+  else
+  {
+    const int refused = QueuePersist(chosen);
+    if (refused == 0)
+    {
+      ++queued;
+      kodi::QueueNotification(QUEUE_INFO, chosen.strTitle, kodi::addon::GetLocalizedString(STR_SAVING));
+    }
+    else
+      kodi::QueueNotification(QUEUE_WARNING, chosen.strTitle, kodi::addon::GetLocalizedString(refused));
+  }
+  if (queued > 0)
+  {
+    m_nas->Wake();
+    TriggerTimerUpdate();
+  }
+  return PVR_ERROR_NO_ERROR;
 }
 
 bool Data::LoadPlayList(void)
@@ -1236,7 +1415,7 @@ PVR_ERROR Data::GetRecordings(bool deleted, kodi::addon::PVRRecordingsResultSet&
     std::lock_guard<std::mutex> critical(m_mutex);
     recordings = m_recordings;
   }
-  auto insert_lambda = [&results] (const Recording & rec)
+  auto insert_lambda = [this, &results] (const Recording & rec)
   {
     kodi::addon::PVRRecording kodiRecord;
 
@@ -1246,7 +1425,9 @@ PVR_ERROR Data::GetRecordings(bool deleted, kodi::addon::PVRRecordingsResultSet&
     kodiRecord.SetChannelName(rec.strChannelName);
     kodiRecord.SetRecordingTime(rec.startTime);
     kodiRecord.SetPlotOutline(rec.strPlotOutline);
-    kodiRecord.SetPlot(rec.strPlotOutline);
+    // say so when a copy is on the NAS (the cloud one disappears when it expires)
+    kodiRecord.SetPlot(NasEnabled() && m_nas->Store().HasSavedCopy(rec.strRecordId)
+        ? "[" + kodi::addon::GetLocalizedString(STR_SAVED_MARK) + "] " + rec.strPlotOutline : rec.strPlotOutline);
     kodiRecord.SetDuration(rec.duration);
     kodiRecord.SetLifetime(rec.iLifeTime);
     kodiRecord.SetChannelUid(rec.iChannelUid);

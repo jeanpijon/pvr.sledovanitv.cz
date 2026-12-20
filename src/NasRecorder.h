@@ -39,16 +39,18 @@ public:
     int endMargin = 120;   //!< seconds kept after the real end of the show
   };
 
-  struct EventInfo
+  struct SourceInfo
   {
-    std::string url;       //!< archive playlist (master or media) of the event
-    time_t actualEnd = 0;  //!< real end of the show as reported by the backend, 0 = unknown
+    std::string url;       //!< playlist (master or media) of the archive copy or of the cloud recording
+    time_t actualEnd = 0;  //!< real end of the show as reported by the backend, 0 = unknown (archive events only)
+    bool drm = false;      //!< the stream is protected and cannot be saved
   };
 
   struct Hooks
   {
-    //! Ask the backend for the archive playlist of an event. On failure fill \p error.
-    std::function<bool(const std::string& eventId, EventInfo& info, std::string& error)> eventInfo;
+    //! Ask the backend where to download \p timer from: its archive event, or its cloud recording if the timer has a
+    //! recordId. On failure fill \p error.
+    std::function<bool(const NasTimer& timer, SourceInfo& info, std::string& error)> source;
     //! Timers or recordings changed, Kodi should read them again.
     std::function<void()> changed;
   };

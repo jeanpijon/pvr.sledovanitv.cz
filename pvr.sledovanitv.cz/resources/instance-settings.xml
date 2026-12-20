@@ -163,7 +163,7 @@
         </setting>
         <setting id="nasDefault" type="boolean" label="30302">
           <level>0</level>
-          <default>true</default>
+          <default>false</default> <!-- "Record" goes to the sledovanitv.cz cloud; the NAS stays selectable and cloud recordings can be saved to it -->
           <control type="toggle" />
         </setting>
         <setting id="nasQuality" type="integer" label="30303">
@@ -178,6 +178,16 @@
             </options>
           </constraints>
           <control type="list" format="string" />
+        </setting>
+        <setting id="nasAutoSaveDays" type="integer" label="30340">
+          <level>0</level>
+          <default>0</default> <!-- 0 = off -->
+          <constraints>
+            <minimum>0</minimum>
+            <step>1</step>
+            <maximum>60</maximum>
+          </constraints>
+          <control type="spinner" format="integer" />
         </setting>
       </group>
     </category>

@@ -109,6 +109,11 @@ struct Recording
   int iLifeTime;
   int iChannelUid;
   bool bIsPinLocked;
+  std::string strChannelId;  // sledovanitv.cz channel id
+  std::string strRuleId;     // recording rule (e.g. a series) that created it, empty if none
+  time_t expiresAt = 0;      // the cloud deletes it after this moment (end of its last day), 0 = unknown
+  bool bIsDrm = false;
+  bool bIsLocked = false;    // channel is PIN-locked or not in the subscription
 };
 
 struct Timer
@@ -176,6 +181,7 @@ public:
   PVR_ERROR AddTimer(const kodi::addon::PVRTimer& timer) override;
   PVR_ERROR DeleteTimer(const kodi::addon::PVRTimer& timer, bool forceDelete) override;
   PVR_ERROR GetDriveSpace(uint64_t& total, uint64_t& used) override;
+  PVR_ERROR CallRecordingMenuHook(const kodi::addon::PVRMenuhook& menuhook, const kodi::addon::PVRRecording& item) override;
 
   bool LoggedIn() const;
 
@@ -212,6 +218,10 @@ protected:
   // "record to the NAS" (see NasRecorder)
   bool NasEnabled() const { return m_nas && m_nas->Enabled(); }
   PVR_ERROR AddNasTimer(const kodi::addon::PVRTimer& timer);
+  //! Queue a copy of a finished cloud recording to the NAS. \return 0 if queued, else the string id saying why not
+  int QueuePersist(const Recording & recording);
+  //! Queue the cloud recordings that are about to expire (setting nasAutoSaveDays)
+  void AutoSaveCloud();
   int ChannelUidOf(const std::string & channelId, int fallback) const;
 
 protected:
@@ -259,6 +269,7 @@ private:
 
   // declared after m_manager: it is destroyed first and its thread uses m_manager
   bool m_nasDefault; //!< "Record" in the Guide records to the NAS (otherwise to the sledovanitv.cz cloud)
+  int m_nasAutoSaveDays; //!< save cloud recordings to the NAS when they expire within this many days, 0 = off
   std::unique_ptr<NasRecorder> m_nas;
 };
 
