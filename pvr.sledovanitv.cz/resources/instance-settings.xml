@@ -189,6 +189,11 @@
           </constraints>
           <control type="spinner" format="integer" />
         </setting>
+        <setting id="nasPauseWhileWatching" type="boolean" label="30360">
+          <level>0</level>
+          <default>true</default>
+          <control type="toggle" />
+        </setting>
       </group>
     </category>
 

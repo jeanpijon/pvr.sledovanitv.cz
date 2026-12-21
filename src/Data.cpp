@@ -40,6 +40,7 @@
 #include "base64.hpp"
 #include "kodi/General.h"
 #include "kodi/Filesystem.h"
+#include "kodi/gui/General.h"
 #include "kodi/gui/dialogs/Numeric.h"
 #include "kodi/gui/dialogs/Select.h"
 
@@ -178,6 +179,7 @@ Data::Data(const kodi::addon::IInstanceInfo& instance)
   nas.maxRate = static_cast<long>(GetInstanceSettingInt("nasQuality", 0)) * 1000; // setting is in kbit/s
   m_nasDefault = GetInstanceSettingBoolean("nasDefault", false);
   m_nasAutoSaveDays = GetInstanceSettingInt("nasAutoSaveDays", 0);
+  m_nasPauseWhileWatching = GetInstanceSettingBoolean("nasPauseWhileWatching", true);
   NasRecorder::Hooks hooks;
   hooks.source = [this](const NasTimer & timer, NasRecorder::SourceInfo & info, std::string & error) {
     if (!timer.recordId.empty())
@@ -203,6 +205,9 @@ Data::Data(const kodi::addon::IInstanceInfo& instance)
   };
   hooks.detail = [this](const std::string & eventId, const std::string & title, NasMeta & meta) {
     return FetchMeta(eventId, title, meta);
+  };
+  hooks.watching = [this] {
+    return m_nasPauseWhileWatching && NasIsWatchingWindow(kodi::gui::GetCurrentWindowId());
   };
   hooks.changed = [this] {
     TriggerTimerUpdate();

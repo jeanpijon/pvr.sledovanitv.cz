@@ -165,6 +165,21 @@ void NasRecorder::Sleep(int seconds, int timerId) const
   m_cv.wait_for(lock, std::chrono::seconds{seconds}, [this, timerId] { return Interrupted(timerId); });
 }
 
+bool NasRecorder::WaitWhileWatching(const NasTimer& timer) const
+{
+  if (!Watching())
+    return true;
+  kodi::Log(ADDON_LOG_INFO, "NAS: '%s' waits, something is being watched", timer.title.c_str());
+  for (int waited = 0; Watching(); waited += 5)
+  {
+    if (Interrupted(timer.id) || waited >= NAS_PAUSE_MAX_SECONDS)
+      return false;
+    Sleep(5, timer.id);
+  }
+  kodi::Log(ADDON_LOG_INFO, "NAS: '%s' goes on", timer.title.c_str());
+  return !Interrupted(timer.id);
+}
+
 bool NasRecorder::DeleteTimer(int id)
 {
   if (m_activeId == id)
@@ -205,13 +220,27 @@ void NasRecorder::Run()
     }
   }
 
+  bool waiting = false;
   while (!m_stop)
   {
     NasTimer timer;
-    if (PickDue(timer, time(nullptr)))
+    // no download starts while somebody is watching
+    if (Watching())
     {
-      Process(timer);
-      continue;
+      if (!waiting && PickDue(timer, time(nullptr)))
+        kodi::Log(ADDON_LOG_INFO, "NAS: downloads wait, something is being watched");
+      waiting = true;
+    }
+    else
+    {
+      if (waiting)
+        kodi::Log(ADDON_LOG_INFO, "NAS: nothing is being watched any more");
+      waiting = false;
+      if (PickDue(timer, time(nullptr)))
+      {
+        Process(timer);
+        continue;
+      }
     }
     if (time(nullptr) >= m_nextFiledCheck)
     {
@@ -219,7 +248,7 @@ void NasRecorder::Run()
       m_nextFiledCheck = time(nullptr) + 300;
     }
     std::unique_lock<std::mutex> lock(m_mutex);
-    m_cv.wait_for(lock, std::chrono::seconds{30}, [this] { return m_stop.load() || m_wake.load(); });
+    m_cv.wait_for(lock, std::chrono::seconds{waiting ? 10 : 30}, [this] { return m_stop.load() || m_wake.load(); });
     m_wake = false;
   }
 }
@@ -522,6 +551,13 @@ bool NasRecorder::Download(const NasTimer& timer, NasRecording& recording, std::
   {
     if (Interrupted(timer.id))
     {
+      complete = false;
+      break;
+    }
+    // somebody started watching: stop taking the line, go on when they are done
+    if (!WaitWhileWatching(timer))
+    {
+      error = "paused too long while something was being watched";
       complete = false;
       break;
     }

@@ -278,6 +278,7 @@ private:
   // declared after m_manager: it is destroyed first and its thread uses m_manager
   bool m_nasDefault; //!< "Record" in the Guide records to the NAS (otherwise to the sledovanitv.cz cloud)
   int m_nasAutoSaveDays; //!< save cloud recordings to the NAS when they expire within this many days, 0 = off
+  bool m_nasPauseWhileWatching; //!< downloads to the NAS wait while full-screen video is on
   std::unique_ptr<NasRecorder> m_nas;
 };
 

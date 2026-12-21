@@ -269,3 +269,7 @@ msgstr "Přesunout lze jen kopie na NAS"
 msgctxt "#30359"
 msgid "Cannot be filed: the file is gone or the job cannot be written"
 msgstr "Nelze zařadit: soubor chybí nebo nejde zapsat úlohu"
+
+msgctxt "#30360"
+msgid "Pause saving to the NAS while a video is playing full screen"
+msgstr "Pozastavit ukládání na NAS, když běží video na celé obrazovce"

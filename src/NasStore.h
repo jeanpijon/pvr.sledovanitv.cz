@@ -150,6 +150,12 @@ static const int NAS_SETTLE_SECONDS = 120;
 static const int NAS_RETRY_SOON_SECONDS = 300;
 //! Retry delay once the show is older than an hour.
 static const int NAS_RETRY_LATER_SECONDS = 1800;
+//! ... and ever more rarely the more often it failed: after 3 failures the wait doubles each time, up to this.
+//! (30 cloud recordings the provider refused were asked for every half hour all night.)
+static const int NAS_RETRY_MAX_SECONDS = 12 * 3600;
+//! A download that waits for somebody to finish watching gives up after this long and is tried again later: the
+//! addresses of the stream it was reading do not stay valid for ever.
+static const int NAS_PAUSE_MAX_SECONDS = 900;
 
 //! Earliest moment the archive copy of the event can be complete.
 time_t NasReadyAt(const NasTimer& timer);
@@ -159,6 +165,10 @@ bool NasIsDue(const NasTimer& timer, time_t now);
 bool NasIsExpired(const NasTimer& timer, time_t now);
 //! When to try again after a failure at \p now.
 time_t NasNextTry(const NasTimer& timer, time_t now);
+
+//! Is somebody watching? \p windowId is Kodi's current window: full-screen video (also live TV and recordings).
+//! Downloads wait meanwhile: they take the line and, with the provider, a stream.
+bool NasIsWatchingWindow(int windowId);
 
 // ---- naming -------------------------------------------------------------------------------------------------
 

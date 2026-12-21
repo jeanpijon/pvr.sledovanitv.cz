@@ -269,3 +269,7 @@ msgstr "Only copies on the NAS can be moved"
 msgctxt "#30359"
 msgid "Cannot be filed: the file is gone or the job cannot be written"
 msgstr "Cannot be filed: the file is gone or the job cannot be written"
+
+msgctxt "#30360"
+msgid "Pause saving to the NAS while a video is playing full screen"
+msgstr "Pause saving to the NAS while a video is playing full screen"

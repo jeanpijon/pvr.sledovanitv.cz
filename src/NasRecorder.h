@@ -55,6 +55,8 @@ public:
     std::function<bool(const std::string& eventId, const std::string& title, NasMeta& meta)> detail;
     //! Timers or recordings changed, Kodi should read them again.
     std::function<void()> changed;
+    //! Is somebody watching right now? Downloads wait meanwhile. Not set = never.
+    std::function<bool()> watching;
   };
 
   NasRecorder(Config config, Hooks hooks);
@@ -93,6 +95,9 @@ private:
   std::string UniquePath(const std::string& dir, const std::string& base, const std::string& ext) const;
   bool Interrupted(int timerId) const;
   void Sleep(int seconds, int timerId) const;
+  bool Watching() const { return m_hooks.watching && m_hooks.watching(); }
+  //! Wait until nobody is watching any more. False if interrupted or if that took longer than NAS_PAUSE_MAX_SECONDS.
+  bool WaitWhileWatching(const NasTimer& timer) const;
 
   const Config m_config;
   const Hooks m_hooks;

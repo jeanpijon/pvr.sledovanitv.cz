@@ -38,6 +38,15 @@ recording can be **saved to the NAS** before that, or a show can be recorded to 
 - DRM channels (fMP4/Widevine) and PIN-locked channels cannot be saved. One-time recordings only (no series rules of its
   own; cloud series rules keep working in the cloud).
 - State lives in `special://masterprofile/addon_data/pvr.sledovanitv.cz/nas.json`, shared by all Kodi profiles.
+- **Downloads wait while somebody is watching** (setting *Pause saving to the NAS while a video is playing full
+  screen*, `nasPauseWhileWatching`, on by default). Kodi 21 does not tell a PVR add-on when playback ends, so the
+  worker asks which window is on screen: no download starts while it is the full-screen video window (films, live TV,
+  recordings alike), and one that is running stops between two segments and goes on afterwards. After 15 minutes of
+  waiting it gives up for now and is tried again later, because the stream's addresses do not stay valid. A video
+  that plays in the background behind the menus does not count.
+- A failed download is retried after 5 minutes during the first hour after the show, then after 30 minutes, and from
+  the fourth failure on the wait doubles each time, up to 12 hours. (30 cloud recordings the provider refused with
+  "not allowed" were otherwise asked for every half hour, all night.)
 
 ### Filing contract (`<name>.job.json`)
 

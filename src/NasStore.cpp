@@ -440,7 +440,18 @@ bool NasIsExpired(const NasTimer& timer, time_t now)
 
 time_t NasNextTry(const NasTimer& timer, time_t now)
 {
-  return now + (now < NasReadyAt(timer) + 3600 ? NAS_RETRY_SOON_SECONDS : NAS_RETRY_LATER_SECONDS);
+  if (now < NasReadyAt(timer) + 3600)
+    return now + NAS_RETRY_SOON_SECONDS;
+  long wait = NAS_RETRY_LATER_SECONDS;
+  for (int failed = 3; failed < timer.attempts && wait < NAS_RETRY_MAX_SECONDS; ++failed)
+    wait *= 2;
+  return now + std::min<long>(wait, NAS_RETRY_MAX_SECONDS);
+}
+
+bool NasIsWatchingWindow(int windowId)
+{
+  // WINDOW_FULLSCREEN_VIDEO, and the PVR's names for it (live TV, its channel preview)
+  return windowId == 12005 || windowId == 10800 || windowId == 10802;
 }
 
 // ---- naming -------------------------------------------------------------------------------------------------

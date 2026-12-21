@@ -303,6 +303,28 @@ static void TestSchedule()
   t.state = NasTimer::SCHEDULED;
   CHECK_EQ(NasNextTry(t, 1500), static_cast<time_t>(1500 + NAS_RETRY_SOON_SECONDS));
   CHECK_EQ(NasNextTry(t, 1480 + 3600), static_cast<time_t>(1480 + 3600 + NAS_RETRY_LATER_SECONDS));
+  // ... and ever longer the more often it failed (a recording the provider refuses is not asked for all night)
+  const time_t late = 1480 + 7200;
+  t.attempts = 3;
+  CHECK_EQ(NasNextTry(t, late), static_cast<time_t>(late + NAS_RETRY_LATER_SECONDS));
+  t.attempts = 4;
+  CHECK_EQ(NasNextTry(t, late), static_cast<time_t>(late + 2 * NAS_RETRY_LATER_SECONDS));
+  t.attempts = 6;
+  CHECK_EQ(NasNextTry(t, late), static_cast<time_t>(late + 8 * NAS_RETRY_LATER_SECONDS));
+  t.attempts = 12;
+  CHECK_EQ(NasNextTry(t, late), static_cast<time_t>(late + NAS_RETRY_MAX_SECONDS));
+  t.attempts = 500;
+  CHECK_EQ(NasNextTry(t, late), static_cast<time_t>(late + NAS_RETRY_MAX_SECONDS));
+  CHECK_EQ(NasNextTry(t, 1500), static_cast<time_t>(1500 + NAS_RETRY_SOON_SECONDS)); // still soon right after the show
+  t.attempts = 0;
+
+  // downloads wait while full-screen video is on: Kodi's window ids
+  CHECK(NasIsWatchingWindow(12005));  // WINDOW_FULLSCREEN_VIDEO
+  CHECK(NasIsWatchingWindow(10800));  // WINDOW_FULLSCREEN_LIVETV
+  CHECK(!NasIsWatchingWindow(10000)); // home
+  CHECK(!NasIsWatchingWindow(10702)); // TV guide
+  CHECK(!NasIsWatchingWindow(12006)); // music visualisation
+  CHECK(!NasIsWatchingWindow(0));
 
   // expiry: the archive's own deadline, else 6 days after the end
   t.availableTo = 5000;
