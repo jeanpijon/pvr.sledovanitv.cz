@@ -124,6 +124,9 @@ public:
   bool HasSource(const std::string& recordId) const;
   //! true if a finished copy of the cloud recording exists
   bool HasSavedCopy(const std::string& recordId) const;
+  //! true if the copy of the cloud recording needs its original no more: the filer has put it into the library, or has
+  //! remuxed it in place. A copy that is still a .ts (just saved, or parked because filing failed) does not count.
+  bool IsCopyFinished(const std::string& recordId) const;
   //! "Handled" cloud ids were queued once; automatic saving skips them even if the copy was deleted since
   bool IsHandled(const std::string& recordId) const;
   void MarkHandled(const std::string& recordId);

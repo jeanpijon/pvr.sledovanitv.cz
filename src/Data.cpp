@@ -166,6 +166,7 @@ Data::Data(const kodi::addon::IInstanceInfo& instance)
   m_epgCheckDelay = GetInstanceSettingInt("epgCheckDelay", 10) * 60; // make it seconds
   m_useH265 = GetInstanceSettingBoolean("useH265", false);
   m_useAdaptive = GetInstanceSettingBoolean("useAdaptive", false);
+  m_manager.setUseSubtitles(GetInstanceSettingBoolean("useSubtitles", false));
   m_showLockedChannels = GetInstanceSettingBoolean("showLockedChannels", true);
   m_showLockedOnlyPin = GetInstanceSettingBoolean("showLockedOnlyPin", true);
   kodi::Log(ADDON_LOG_DEBUG, "loadingsRefresh: %d, keepAliveDelay: %d, epgCheckDelay: %d, useHa265: %d, useAdaptive: %d, showLockedChannels: %d, showLockedOnlyPin: %d"
@@ -180,6 +181,7 @@ Data::Data(const kodi::addon::IInstanceInfo& instance)
   m_nasDefault = GetInstanceSettingBoolean("nasDefault", false);
   m_nasAutoSaveDays = GetInstanceSettingInt("nasAutoSaveDays", 0);
   m_nasPauseWhileWatching = GetInstanceSettingBoolean("nasPauseWhileWatching", true);
+  m_nasDeleteCloud = GetInstanceSettingBoolean("nasDeleteCloud", true);
   NasRecorder::Hooks hooks;
   hooks.source = [this](const NasTimer & timer, NasRecorder::SourceInfo & info, std::string & error) {
     if (!timer.recordId.empty())
@@ -841,9 +843,37 @@ bool Data::LoadRecordings()
   {
     m_nas->Store().PruneHandled(cloud_ids);
     AutoSaveCloud();
+    ClearCloudCopies();
   }
 
   return true;
+}
+
+void Data::ClearCloudCopies()
+{
+  if (!m_nasDeleteCloud)
+    return;
+  decltype (m_recordings) recordings;
+  {
+    std::lock_guard<std::mutex> critical(m_mutex);
+    recordings = m_recordings;
+  }
+  static const int MAX_AT_ONCE = 20; // the rest follows with the next refresh
+  int deleted = 0;
+  for (const auto & rec : *recordings)
+  {
+    if (deleted >= MAX_AT_ONCE)
+      break;
+    if (!m_nas->Store().IsCopyFinished(rec.strRecordId))
+      continue;
+    if (!m_manager.deleteRecord(rec.strRecordId))
+    {
+      kodi::Log(ADDON_LOG_WARNING, "NAS: cannot delete the cloud recording %s '%s', trying again later", rec.strRecordId.c_str(), rec.strTitle.c_str());
+      break;
+    }
+    kodi::Log(ADDON_LOG_INFO, "NAS: cloud recording %s '%s' deleted, its copy is on the NAS", rec.strRecordId.c_str(), rec.strTitle.c_str());
+    ++deleted;
+  }
 }
 
 int Data::PersistRefusal(const Recording & recording) const

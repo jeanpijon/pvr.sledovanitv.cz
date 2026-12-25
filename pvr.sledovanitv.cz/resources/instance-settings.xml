@@ -79,6 +79,11 @@
           <default>true</default>
           <control type="toggle" />
         </setting>
+        <setting id="useSubtitles" type="boolean" label="30361">
+          <level>1</level>
+          <default>false</default>
+          <control type="toggle" />
+        </setting>
         <setting id="showLockedChannels" type="boolean" label="30007">
           <level>1</level>
           <default>true</default>
@@ -190,6 +195,11 @@
           <control type="spinner" format="integer" />
         </setting>
         <setting id="nasPauseWhileWatching" type="boolean" label="30360">
+          <level>0</level>
+          <default>true</default>
+          <control type="toggle" />
+        </setting>
+        <setting id="nasDeleteCloud" type="boolean" label="30362">
           <level>0</level>
           <default>true</default>
           <control type="toggle" />

@@ -387,6 +387,20 @@ bool NasStore::HasSavedCopy(const std::string& recordId) const
   return std::any_of(m_recordings.begin(), m_recordings.end(), [&](const NasRecording& r) { return r.sourceId == recordId; });
 }
 
+bool NasStore::IsCopyFinished(const std::string& recordId) const
+{
+  if (recordId.empty())
+    return false;
+  std::lock_guard<std::mutex> lock(m_mutex);
+  // queued once more: the original is still needed
+  if (std::any_of(m_timers.begin(), m_timers.end(), [&](const NasTimer& t) { return t.recordId == recordId; }))
+    return false;
+  return std::any_of(m_recordings.begin(), m_recordings.end(), [&](const NasRecording& r) {
+    const bool remuxed = r.path.size() > 4 && r.path.compare(r.path.size() - 4, 4, ".mkv") == 0;
+    return r.sourceId == recordId && (r.filed || remuxed);
+  });
+}
+
 bool NasStore::IsHandled(const std::string& recordId) const
 {
   std::lock_guard<std::mutex> lock(m_mutex);

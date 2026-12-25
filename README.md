@@ -31,8 +31,12 @@ recording can be **saved to the NAS** before that, or a show can be recorded to 
   the TS into Matroska (seekable, no re-encoding) and moves it into the movies/series folders. The filer is not part of
   this add-on (the Pi's own FFmpeg has no Matroska muxer); without it the files simply stay `.ts` in the recordings
   folder. *Recordings → NAS → Move into the library...* files a copy that was saved earlier. Once the filer has moved a
-  copy it is no longer listed under *Recordings → NAS* (the library lists it), but the cloud entry keeps its
-  "[Saved to the NAS]" mark.
+  copy it is no longer listed under *Recordings → NAS* (the library lists it), and the **cloud recording is deleted** to
+  free its space (setting *Delete the cloud recording once its copy is in the library*, `nasDeleteCloud`, on by default).
+  A copy that is still a `.ts`, because it has just been saved or could not be filed, keeps its original.
+- **No subtitles by default** (setting `useSubtitles`): inputstream.adaptive 21.5 reads the segments of the subtitle track
+  one by one until it finds a text, and plays nothing meanwhile. A ČT1 film from the guide has about 600, nearly all empty:
+  it started after 37 to 137 seconds with subtitles and after 3 seconds without.
 - Quality is the highest variant not above the *Quality* setting (variants are only offered when the instance logs in with
   `h265`/`adaptive`).
 - DRM channels (fMP4/Widevine) and PIN-locked channels cannot be saved. One-time recordings only (no series rules of its

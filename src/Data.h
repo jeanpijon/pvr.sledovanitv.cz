@@ -230,6 +230,7 @@ protected:
   PVR_ERROR FileNasRecording(int id);
   //! Queue the cloud recordings that are about to expire (setting nasAutoSaveDays)
   void AutoSaveCloud();
+  void ClearCloudCopies(); //!< delete the cloud recordings whose copy on the NAS is finished
   int ChannelUidOf(const std::string & channelId, int fallback) const;
 
 protected:
@@ -279,6 +280,7 @@ private:
   bool m_nasDefault; //!< "Record" in the Guide records to the NAS (otherwise to the sledovanitv.cz cloud)
   int m_nasAutoSaveDays; //!< save cloud recordings to the NAS when they expire within this many days, 0 = off
   bool m_nasPauseWhileWatching; //!< downloads to the NAS wait while full-screen video is on
+  bool m_nasDeleteCloud; //!< cloud recordings are deleted once their copy is in the library
   std::unique_ptr<NasRecorder> m_nas;
 };
 

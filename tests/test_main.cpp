@@ -477,6 +477,31 @@ static void TestStoreCloudSources()
   CHECK(store.HasSource("1022641790"));    // through its recording
   CHECK(store.HasSavedCopy("1022641790"));
 
+  // the original in the cloud may go only when the copy is in the library or remuxed, not while it is a .ts
+  {
+    NasStore s;
+    NasRecording c;
+    c.sourceId = "7";
+    c.path = "smb://nas/x.ts";
+    c.id = s.AddRecording(c);
+    CHECK(!s.IsCopyFinished("7"));
+    CHECK(!s.IsCopyFinished(""));
+    CHECK(!s.IsCopyFinished("8"));
+    c.filed = true;
+    CHECK(s.UpdateRecording(c));
+    CHECK(s.IsCopyFinished("7"));
+    c.filed = false;
+    c.path = "smb://nas/x.mkv";
+    CHECK(s.UpdateRecording(c));
+    CHECK(s.IsCopyFinished("7"));
+    NasTimer again = MakeTimer("");
+    again.recordId = "7";
+    const int againId = s.AddTimer(again);
+    CHECK(!s.IsCopyFinished("7")); // queued once more
+    CHECK(s.RemoveTimer(againId));
+    CHECK(s.IsCopyFinished("7"));
+  }
+
   // round trip keeps recordId/showName/sourceId/handled
   NasStore copy;
   CHECK(copy.Load(last));

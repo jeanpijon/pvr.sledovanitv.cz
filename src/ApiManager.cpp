@@ -365,9 +365,13 @@ bool ApiManager::pairDevice(Json::Value & root)
   return false;
 }
 
-void ApiManager::addCapabilities(const bool useH265, const bool useAdaptive, ApiParams_t & param)
+void ApiManager::addCapabilities(const bool useH265, const bool useAdaptive, ApiParams_t & param) const
 {
-  std::string caps = "vast,clientvast,webvtt";
+  std::string caps = "vast,clientvast";
+  // inputstream.adaptive reads the segments of the subtitle track one after another until it finds a text. A show of
+  // the archive has hundreds of (mostly empty) ones and nothing is played meanwhile, sometimes for minutes.
+  if (m_useSubtitles)
+    caps += ",webvtt";
   if (useH265)
     caps += ",h265";
   if (useAdaptive)
@@ -483,7 +487,8 @@ bool ApiManager::getPlaylist(StreamQuality_t quality, bool useH265, bool useAdap
   params.emplace_back("quality", std::to_string(quality));
   addCapabilities(useH265, useAdaptive, params);
   params.emplace_back("drm", "widevine");
-  params.emplace_back("subtitles", "1");
+  if (m_useSubtitles)
+    params.emplace_back("subtitles", "1");
   return isSuccess(apiCall("playlist", params), root);
 }
 

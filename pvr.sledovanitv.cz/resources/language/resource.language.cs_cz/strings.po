@@ -273,3 +273,11 @@ msgstr "Nelze zařadit: soubor chybí nebo nejde zapsat úlohu"
 msgctxt "#30360"
 msgid "Pause saving to the NAS while a video is playing full screen"
 msgstr "Pozastavit ukládání na NAS, když běží video na celé obrazovce"
+
+msgctxt "#30361"
+msgid "Subtitles in the streams (shows from the guide may take minutes to start)"
+msgstr "Titulky ve streamech (pořady z programu se pak mohou spouštět i minuty)"
+
+msgctxt "#30362"
+msgid "Delete the cloud recording once its copy is in the library"
+msgstr "Smazat nahrávku z cloudu, jakmile je její kopie v knihovně"

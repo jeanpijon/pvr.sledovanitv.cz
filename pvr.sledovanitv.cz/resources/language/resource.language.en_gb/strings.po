@@ -273,3 +273,11 @@ msgstr "Cannot be filed: the file is gone or the job cannot be written"
 msgctxt "#30360"
 msgid "Pause saving to the NAS while a video is playing full screen"
 msgstr "Pause saving to the NAS while a video is playing full screen"
+
+msgctxt "#30361"
+msgid "Subtitles in the streams (shows from the guide may take minutes to start)"
+msgstr "Subtitles in the streams (shows from the guide may take minutes to start)"
+
+msgctxt "#30362"
+msgid "Delete the cloud recording once its copy is in the library"
+msgstr "Delete the cloud recording once its copy is in the library"
