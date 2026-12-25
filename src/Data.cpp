@@ -2003,6 +2003,9 @@ std::vector<kodi::addon::PVRStreamProperty> Data::StreamProperties(const std::st
   {
     properties.emplace_back(PVR_STREAM_PROPERTY_INPUTSTREAM, "inputstream.adaptive");
     properties.emplace_back("inputstream.adaptive.live_delay", "30");
+    // One quality for the whole playback. The playlists carry no CODECS, and after a change of quality
+    // inputstream.adaptive 21.5 announces H.264 to Kodi although the stream is H.265: the picture freezes for good.
+    properties.emplace_back("inputstream.adaptive.stream_selection_type", "fixed-res");
     if (isDrm)
     {
       decltype (m_drmCertificate) certificate;

@@ -34,6 +34,10 @@ recording can be **saved to the NAS** before that, or a show can be recorded to 
   copy it is no longer listed under *Recordings → NAS* (the library lists it), and the **cloud recording is deleted** to
   free its space (setting *Delete the cloud recording once its copy is in the library*, `nasDeleteCloud`, on by default).
   A copy that is still a `.ts`, because it has just been saved or could not be filed, keeps its original.
+- **One quality per playback** (`stream_selection_type` = `fixed-res`, the best one for the screen). SledovaniTV's playlists
+  have no `CODECS`; when inputstream.adaptive 21.5 changes the quality it announces H.264 to Kodi while the stream stays
+  H.265, and the picture freezes for good. A slow first answer of the server made it start at 640x360 and change a
+  minute later.
 - **No subtitles by default** (setting `useSubtitles`): inputstream.adaptive 21.5 reads the segments of the subtitle track
   one by one until it finds a text, and plays nothing meanwhile. A ČT1 film from the guide has about 600, nearly all empty:
   it started after 37 to 137 seconds with subtitles and after 3 seconds without.
